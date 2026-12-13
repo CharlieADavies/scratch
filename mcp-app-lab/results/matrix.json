@@ -1,0 +1,4017 @@
+{
+  "chromiumVersion": "158.0.8127.88",
+  "generatedAt": "2026-12-13T13:15:16.002Z",
+  "checks": [
+    {
+      "scenario": "probe",
+      "name": "claude: lab_probe returned the view's report as its tool result",
+      "ok": true,
+      "evidence": "{\"status\":\"ok\",\"ms\":3562,\"n\":66}"
+    },
+    {
+      "scenario": "probe",
+      "name": "spec: lab_probe returned the view's report as its tool result",
+      "ok": true,
+      "evidence": "{\"status\":\"ok\",\"ms\":8437,\"n\":66}"
+    },
+    {
+      "scenario": "probe",
+      "name": "opaque: lab_probe returned the view's report as its tool result",
+      "ok": true,
+      "evidence": "{\"status\":\"ok\",\"ms\":3451,\"n\":66}"
+    },
+    {
+      "scenario": "probe",
+      "name": "open: lab_probe returned the view's report as its tool result",
+      "ok": true,
+      "evidence": "{\"status\":\"ok\",\"ms\":6590,\"n\":66}"
+    },
+    {
+      "scenario": "render-after-result",
+      "name": "lab_probe times out when the host renders the view only after the call returns",
+      "ok": true,
+      "evidence": "{\"status\":\"timeout\",\"rendered_during_call\":false,\"waited_ms\":3001}"
+    },
+    {
+      "scenario": "render-after-result",
+      "name": "...the view still runs and stores its report; lab_get_probe_results returns it",
+      "ok": true,
+      "evidence": "{\"label\":\"after\",\"results\":66}"
+    },
+    {
+      "scenario": "render-after-result",
+      "name": "run_script returns pending + key",
+      "ok": true,
+      "evidence": "{\"status\":\"pending\",\"key\":\"d0967dc6df6dc9e40289a0facb41947a2f687ae54dfbc6e6b7d3de1eb19d736a\"}"
+    },
+    {
+      "scenario": "render-after-result",
+      "name": "with no call waiting, the view pushes its result with ui/update-model-context",
+      "ok": true,
+      "evidence": "{\"content\":[{\"type\":\"text\",\"text\":\"run_script result: {\\\"ok\\\":true,\\\"value\\\":{\\\"n\\\":0,\\\"at\\\":\\\"after\\\"},\\\"logs\\\":[],\\\"calls\\\":[{\\\"kind\\\":\\\"tool\\\",\\\"name\\\":\\\"todo_list\\\",\\\"ms\\\":23,\\\"ok\\\":true}],\\\"sandbox\\\":\\\"iframe-worker\\\",\\\"ms\\\":71}\"}]}"
+    },
+    {
+      "scenario": "render-after-result",
+      "name": "get_script_result(key) returns the view's result",
+      "ok": true,
+      "evidence": "{\"status\":\"done\",\"key\":\"d0967dc6df6dc9e40289a0facb41947a2f687ae54dfbc6e6b7d3de1eb19d736a\",\"result\":{\"ok\":true,\"value\":{\"n\":0,\"at\":\"after\"},\"logs\":[],\"calls\":[{\"kind\":\"tool\",\"name\":\"todo_list\",\"ms\":23,\"ok\":true}],\"sandbox\":\"iframe-worker\",\"ms\":71}}"
+    },
+    {
+      "scenario": "todo",
+      "name": "SQLite opens in the view's worker on OPFS (opfs-sahpool)",
+      "ok": true,
+      "evidence": "SQLite 3.55.0 · vfs opfs-sahpool (OPFS, persistent) · opened 4× · this view owns the database · wasm via resources/read (542 KiB base64 gzip)"
+    },
+    {
+      "scenario": "todo",
+      "name": "add via UI → synced over MCP tools/call (todo_sync)",
+      "ok": true,
+      "evidence": "{\"server\":[\"Buy milk\"],\"status\":\"sent 0, got 0 in 1 request(s), 57ms\"}"
+    },
+    {
+      "scenario": "todo",
+      "name": "add via UI → synced with HTTP GET (whole payload in the query string, no preflight)",
+      "ok": true,
+      "evidence": "{\"status\":\"sent 0, got 0 in 1 request(s), 39ms\"}"
+    },
+    {
+      "scenario": "todo",
+      "name": "toggle done → synced with HTTP POST text/plain",
+      "ok": true,
+      "evidence": "{\"server\":[\"Buy milk ✓\",\"Walk the dog\"],\"status\":\"sent 0, got 0 in 1 request(s), 32ms\"}"
+    },
+    {
+      "scenario": "todo",
+      "name": "the HTTP sync traffic never triggered an OPTIONS preflight",
+      "ok": true,
+      "evidence": "[\"GET\",\"GET\",\"GET\",\"POST\",\"POST\",\"POST\"]"
+    },
+    {
+      "scenario": "todo",
+      "name": "model adds a todo (todo_add) → appears in the view after sync",
+      "ok": true,
+      "evidence": "visible in view"
+    },
+    {
+      "scenario": "todo",
+      "name": "complex GET sync splits large batches to stay under URL limits",
+      "ok": true,
+      "evidence": "{\"serverBulk\":60,\"requests\":[\"GET 5964B\",\"GET 5988B\",\"GET 1884B\"]}"
+    },
+    {
+      "scenario": "todo",
+      "name": "view tools (app tools): host lists the view's tools",
+      "ok": true,
+      "evidence": "[\"view_run_script\",\"view_sql\",\"view_db_info\",\"view_probe\"]"
+    },
+    {
+      "scenario": "todo",
+      "name": "view tools: view_run_script returns code-mode output directly to the caller",
+      "ok": true,
+      "evidence": "{\"local\":63,\"answer\":42}"
+    },
+    {
+      "scenario": "todo",
+      "name": "write a local-only marker into the view's SQLite (OPFS)",
+      "ok": true,
+      "evidence": "ok"
+    },
+    {
+      "scenario": "persistence",
+      "name": "new conversation, ui.domain honoured → same origin → OPFS SQLite still has the marker",
+      "ok": true,
+      "evidence": "{\"origin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\",\"rows\":[{\"value\":\"written in conversation A\"},{\"value\":\"{\\\"n\\\":5,\\\"at\\\":1797167707007}\"}]}"
+    },
+    {
+      "scenario": "persistence",
+      "name": "new conversation without a stable ui.domain → different origin → OPFS starts empty (server sync refills todos)",
+      "ok": true,
+      "evidence": "{\"origin\":\"https://ce56a9e43242a26d0a96dc71a201581f.claudemcpcontent.test:4101\",\"markerRows\":[],\"todosBackFromServer\":true}"
+    },
+    {
+      "scenario": "multi-view",
+      "name": "two live views of one origin: first owns the OPFS database, second is a follower",
+      "ok": true,
+      "evidence": "{\"a\":[\"owner\",\"opfs-sahpool\"],\"b\":[\"follower\",\"opfs-sahpool\",\"73a8a553\"]}"
+    },
+    {
+      "scenario": "multi-view",
+      "name": "a write through the follower view lands in the owner's database",
+      "ok": true,
+      "evidence": "[{\"value\":\"hello from view B\"}]"
+    },
+    {
+      "scenario": "multi-view",
+      "name": "remove the owner view → the follower takes over the OPFS database (Web Locks hand-off)",
+      "ok": true,
+      "evidence": "{\"role\":\"owner\",\"vfs\":\"opfs-sahpool\",\"attempts\":1,\"rows\":[{\"value\":\"hello from view B\"}]}"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "run_script (iframe-worker) returns the composed result as the tool result",
+      "ok": true,
+      "evidence": "{\"ms\":635,\"value\":{\"before\":63,\"after\":64,\"localRows\":63,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"},\"calls\":6}"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "run_script (worker) returns the composed result as the tool result",
+      "ok": true,
+      "evidence": "{\"ms\":296,\"value\":{\"before\":64,\"after\":65,\"localRows\":63,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"},\"calls\":6}"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "run_script (iframe) returns the composed result as the tool result",
+      "ok": true,
+      "evidence": "{\"ms\":279,\"value\":{\"before\":65,\"after\":66,\"localRows\":63,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"},\"calls\":6}"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "a runaway script is cut off and reported, the call still returns",
+      "ok": true,
+      "evidence": "{\"ms\":1203,\"error\":\"timed out after 1000ms (sandbox terminated)\"}"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "sandboxed code cannot call app-only tools",
+      "ok": true,
+      "evidence": "Error: tool lab_report_probe is not available to sandboxed code (allowed: todo_list, todo_add, todo_update, todo_delete, lab_get_probe_results)\n    at __recv (blob:null/884d7475-2379-46fb-91a4-fee56f16a1f8:5:130)\n    at self.onmessage (blob:null/884d7475-2379-46fb-91a4-fee56f16a1f8:6:25)"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "strict spec CSP: default iframe-worker sandbox fails (blob: workers blocked)",
+      "ok": true,
+      "evidence": "worker error: could not start inside the opaque iframe (blocked by CSP worker-src/script-src?)"
+    },
+    {
+      "scenario": "code-mode",
+      "name": "strict spec CSP: the opaque-iframe sandbox still works (inline script, no eval, no worker)",
+      "ok": true,
+      "evidence": "{\"n\":66}"
+    }
+  ],
+  "probeResults": {
+    "claude": [
+      {
+        "id": "env.origin",
+        "group": "env",
+        "name": "View origin & context",
+        "ms": 1,
+        "status": "info",
+        "detail": "origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101; ancestors=[\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\",\"https://claude.test:4100\"]; secure=true; crossOriginIsolated=false",
+        "data": {
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "href": "about:srcdoc",
+          "referrer": null,
+          "ancestorOrigins": [
+            "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+            "https://claude.test:4100"
+          ],
+          "isSecureContext": true,
+          "crossOriginIsolated": false,
+          "declaredDomain": "c131526e464ddb63572646a0b270f835.claudemcpcontent.com"
+        }
+      },
+      {
+        "id": "env.csp",
+        "group": "env",
+        "name": "Effective CSP (captured from a deliberate violation)",
+        "ms": 26,
+        "status": "info",
+        "detail": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: https://assets.claude.ai https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://assets.claude.ai https://api.lab.test:3443; img-src 'self' data: blob: https://assets.claude.ai https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; font-src 'self' https://assets.claude.ai https://api.lab.test:3443; media-src 'self' blob: data: https://assets.claude.ai https://api.lab.test:3443; worker-src 'self' blob: https://assets.claude.ai https://api.lab.test:3443; frame-src 'self' blob: data:; base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://claude.test:4100; form-action 'self'; upgrade-insecure-requests; block-all-mixed-content",
+        "data": {
+          "policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: https://assets.claude.ai https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://assets.claude.ai https://api.lab.test:3443; img-src 'self' data: blob: https://assets.claude.ai https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; font-src 'self' https://assets.claude.ai https://api.lab.test:3443; media-src 'self' blob: data: https://assets.claude.ai https://api.lab.test:3443; worker-src 'self' blob: https://assets.claude.ai https://api.lab.test:3443; frame-src 'self' blob: data:; base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://claude.test:4100; form-action 'self'; upgrade-insecure-requests; block-all-mixed-content"
+        }
+      },
+      {
+        "id": "env.sandbox",
+        "group": "env",
+        "name": "Sandbox restrictions",
+        "ms": 3,
+        "status": "info",
+        "detail": "topLocation: SecurityError; cookie: readable; popup: blocked (null); allowSameOrigin: yes",
+        "data": {
+          "topLocation": "SecurityError",
+          "cookie": "readable",
+          "popup": "blocked (null)",
+          "allowSameOrigin": "yes"
+        }
+      },
+      {
+        "id": "env.forms",
+        "group": "env",
+        "name": "Form submission (sandbox allow-forms)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "submit event never fired: the sandbox lacks allow-forms, so <form onSubmit> handlers are dead. Handle Enter/clicks directly."
+      },
+      {
+        "id": "storage.localStorage",
+        "group": "storage",
+        "name": "localStorage",
+        "ms": 1,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 0"
+      },
+      {
+        "id": "storage.indexedDB",
+        "group": "storage",
+        "name": "IndexedDB",
+        "ms": 9,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 0"
+      },
+      {
+        "id": "storage.cacheApi",
+        "group": "storage",
+        "name": "Cache API",
+        "ms": 6,
+        "status": "pass",
+        "detail": "put/match OK: ok"
+      },
+      {
+        "id": "storage.cookie",
+        "group": "storage",
+        "name": "document.cookie (SameSite=None; Secure; Partitioned)",
+        "ms": 1,
+        "status": "pass",
+        "detail": "cookie set and read back (partitioned)"
+      },
+      {
+        "id": "storage.quota",
+        "group": "storage",
+        "name": "navigator.storage estimate / persist",
+        "ms": 5,
+        "status": "info",
+        "detail": "quota=10240 MiB usage=72 KiB persisted=false hasStorageAccess=true",
+        "data": {
+          "est": {
+            "quota": 10737492180,
+            "usage": 73940,
+            "usageDetails": {
+              "caches": 212,
+              "indexedDB": 73728
+            }
+          },
+          "persisted": false,
+          "hasAccess": true
+        }
+      },
+      {
+        "id": "storage.opfsMain",
+        "group": "storage",
+        "name": "OPFS from the main thread (getDirectory + createWritable)",
+        "ms": 7,
+        "status": "pass",
+        "detail": "read/write OK; this origin's OPFS has seen 0 previous load(s)",
+        "data": {
+          "count": 1,
+          "firstAt": 1797167667880,
+          "lastAt": 1797167667880
+        }
+      },
+      {
+        "id": "storage.opfsWorker",
+        "group": "storage",
+        "name": "OPFS sync access handle inside a worker",
+        "ms": 327,
+        "status": "pass",
+        "detail": "createSyncAccessHandle read/write OK in a blob: worker",
+        "data": {
+          "crossOriginIsolated": false,
+          "sharedArrayBuffer": false,
+          "hasStorageGetDirectory": true,
+          "hasSyncAccessHandle": true,
+          "syncAccessHandleRoundTrip": "hello"
+        }
+      },
+      {
+        "id": "workers.blobClassic",
+        "group": "workers",
+        "name": "Worker from blob: URL (classic)",
+        "ms": 18,
+        "status": "pass",
+        "detail": "ran at blob:https://c131526e464ddb63572646a0b27…",
+        "data": {
+          "href": "blob:https://c131526e464ddb63572646a0b27",
+          "importScripts": "function"
+        }
+      },
+      {
+        "id": "workers.blobModule",
+        "group": "workers",
+        "name": "Worker from blob: URL (type: module)",
+        "ms": 21,
+        "status": "pass",
+        "detail": "module worker ran"
+      },
+      {
+        "id": "workers.dataUrl",
+        "group": "workers",
+        "name": "Worker from data: URL",
+        "ms": 4,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.crossOriginUrl",
+        "group": "workers",
+        "name": "Worker from the server's URL (resourceDomains)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to construct 'Worker': Script at 'https://api.lab.test:3443/assets/hello-worker.js' cannot be accessed from origin 'https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101'. (browsers require worker URLs to be same-origin; use blob: + importScripts or fetch)"
+      },
+      {
+        "id": "workers.importScripts",
+        "group": "workers",
+        "name": "blob: worker that importScripts() from the server",
+        "ms": 33,
+        "status": "pass",
+        "detail": "hello from cross-origin worker script"
+      },
+      {
+        "id": "workers.fetchInWorker",
+        "group": "workers",
+        "name": "fetch() from a worker (connect-src inherited)",
+        "ms": 21,
+        "status": "pass",
+        "detail": "ok origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+      },
+      {
+        "id": "workers.wasmInWorker",
+        "group": "workers",
+        "name": "WebAssembly inside a worker",
+        "ms": 13,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "workers.nested",
+        "group": "workers",
+        "name": "Worker started from inside a worker",
+        "ms": 24,
+        "status": "pass",
+        "detail": "inner ok"
+      },
+      {
+        "id": "workers.shared",
+        "group": "workers",
+        "name": "SharedWorker from blob: URL",
+        "ms": 15,
+        "status": "pass",
+        "detail": "shared ok"
+      },
+      {
+        "id": "workers.serviceWorker",
+        "group": "workers",
+        "name": "Service worker registration",
+        "ms": 1,
+        "status": "fail",
+        "detail": "TypeError: Failed to register a ServiceWorker: The URL protocol of the script ('blob:https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/47637f82-9eab-4833-a32b-b62233fb08b0') is not supported."
+      },
+      {
+        "id": "js.wasmMain",
+        "group": "js",
+        "name": "WebAssembly on the main thread",
+        "ms": 1,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "js.eval",
+        "group": "js",
+        "name": "eval() / new Function()",
+        "ms": 0,
+        "status": "pass",
+        "detail": "eval=2, new Function=42"
+      },
+      {
+        "id": "js.sharedArrayBuffer",
+        "group": "js",
+        "name": "SharedArrayBuffer / Atomics",
+        "ms": 0,
+        "status": "fail",
+        "detail": "unavailable (crossOriginIsolated=false); rules out sqlite's \"opfs\" VFS, threads, wasm threads"
+      },
+      {
+        "id": "sqlite.open",
+        "group": "sqlite",
+        "name": "sqlite-wasm in a worker",
+        "ms": 0,
+        "status": "pass",
+        "detail": "SQLite 3.55.0, vfs=opfs-sahpool; this view owns it; wasm via resources/read (542 KiB base64 gzip) in 140ms; init 27ms",
+        "data": {
+          "vfs": "opfs-sahpool",
+          "persistent": true,
+          "sqliteVersion": "3.55.0",
+          "initMs": 27,
+          "opens": 1,
+          "lastOpenedAt": null,
+          "location": "blob:https://c131526e464ddb63572646a0b270f835.claudemcpconte",
+          "wasmSource": "resources/read (542 KiB base64 gzip)",
+          "wasmLoadMs": 140,
+          "role": "owner",
+          "ownerView": "24116270",
+          "attempts": 1
+        }
+      },
+      {
+        "id": "sqlite.persistence",
+        "group": "sqlite",
+        "name": "SQLite database survives reloads",
+        "ms": 0,
+        "status": "info",
+        "detail": "first open of this database in this origin/partition (reload the view to confirm persistence)"
+      },
+      {
+        "id": "sqlite.query",
+        "group": "sqlite",
+        "name": "SQL round trip",
+        "ms": 55,
+        "status": "pass",
+        "detail": "ok; local todos: 0"
+      },
+      {
+        "id": "sandbox.srcdocOpaque",
+        "group": "sandbox",
+        "name": "Nested srcdoc iframe, sandbox=allow-scripts (opaque origin)",
+        "ms": 20,
+        "status": "pass",
+        "detail": "origin=null; its localStorage: SecurityError; parent DOM: SecurityError",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.blobFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from blob: URL (sandboxed)",
+        "ms": 17,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.dataFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from data: URL",
+        "ms": 11,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": false
+        }
+      },
+      {
+        "id": "sandbox.remoteFrame",
+        "group": "sandbox",
+        "name": "Nested iframe of an https/http page (frameDomains)",
+        "ms": 28,
+        "status": "fail",
+        "detail": "blocked by CSP frame-src (frameDomains not granted)"
+      },
+      {
+        "id": "sandbox.workerInOpaqueFrame",
+        "group": "sandbox",
+        "name": "blob: Worker inside an opaque-origin iframe",
+        "ms": 21,
+        "status": "pass",
+        "detail": "worker origin=null"
+      },
+      {
+        "id": "sandbox.threadIsolation",
+        "group": "sandbox",
+        "name": "Does a busy opaque iframe block the view's main thread?",
+        "ms": 821,
+        "status": "info",
+        "detail": "yes: view main thread stalled 702ms (same thread). Use a Worker for untrusted/long-running code."
+      },
+      {
+        "id": "codemode.iframe-worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe-worker\" sandbox",
+        "ms": 98,
+        "status": "pass",
+        "detail": "5 brokered calls in 98ms → {\"serverTodos\":0,\"scratchRows\":1,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 1,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 23,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 22,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 16,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe-worker",
+          "ms": 98
+        }
+      },
+      {
+        "id": "codemode.worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"worker\" sandbox",
+        "ms": 65,
+        "status": "pass",
+        "detail": "5 brokered calls in 65ms → {\"serverTodos\":0,\"scratchRows\":2,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 2,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 4,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 20,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "worker",
+          "ms": 65
+        }
+      },
+      {
+        "id": "codemode.iframe",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe\" sandbox",
+        "ms": 60,
+        "status": "pass",
+        "detail": "5 brokered calls in 60ms → {\"serverTodos\":0,\"scratchRows\":3,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 3,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 3,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 18,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 3,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe",
+          "ms": 60
+        }
+      },
+      {
+        "id": "codemode.timeout",
+        "group": "codemode",
+        "name": "Code mode: runaway script is terminated",
+        "ms": 505,
+        "status": "pass",
+        "detail": "terminated after 505ms; view stayed responsive"
+      },
+      {
+        "id": "codemode.isolation",
+        "group": "codemode",
+        "name": "Code mode: what sandboxed code can reach directly",
+        "ms": 33,
+        "status": "pass",
+        "detail": "{\"fetch\":\"undefined\",\"indexedDB\":\"undefined\",\"storage\":\"undefined\",\"origin\":\"null\",\"opfs\":\"TypeError\"}"
+      },
+      {
+        "id": "network.get-complex",
+        "group": "network",
+        "name": "GET, nested JSON in ?q= (base64url), no custom headers",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=446, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 446,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-accept",
+        "group": "network",
+        "name": "GET + Accept: application/json",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=35",
+        "data": {
+          "method": "GET",
+          "urlLength": 35,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-range",
+        "group": "network",
+        "name": "GET + Range: bytes=0-99",
+        "ms": 12,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "GET",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-custom",
+        "group": "network",
+        "name": "GET + X-Lab-Custom header",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-auth",
+        "group": "network",
+        "name": "GET + Authorization: Bearer",
+        "ms": 58,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-ctype-json",
+        "group": "network",
+        "name": "GET + Content-Type: application/json",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.post-textplain",
+        "group": "network",
+        "name": "POST JSON body as text/plain",
+        "ms": 7,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=39",
+        "data": {
+          "method": "POST",
+          "urlLength": 39,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "text/plain;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-form",
+        "group": "network",
+        "name": "POST application/x-www-form-urlencoded",
+        "ms": 8,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "POST",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "application/x-www-form-urlencoded;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-json",
+        "group": "network",
+        "name": "POST application/json",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.put",
+        "group": "network",
+        "name": "PUT",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-8k",
+        "group": "network",
+        "name": "GET with ~8 KiB query",
+        "ms": 16,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=8441, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 8441,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-15k",
+        "group": "network",
+        "name": "GET with ~15 KiB query",
+        "ms": 10,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=15109, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 15109,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-40k",
+        "group": "network",
+        "name": "GET with ~40 KiB query",
+        "ms": 60,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (no preflight; the server rejected the URL: Node's default 16 KiB header limit answers 431 without CORS headers)"
+      },
+      {
+        "id": "network.get-cred",
+        "group": "network",
+        "name": "GET credentials: 'include' (server echoes Origin + ACAC)",
+        "ms": 6,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=40",
+        "data": {
+          "method": "GET",
+          "urlLength": 40,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.no-cors-post",
+        "group": "network",
+        "name": "POST mode: 'no-cors' (opaque response)",
+        "ms": 6,
+        "status": "pass",
+        "detail": "request sent; response opaque (unreadable) by design"
+      },
+      {
+        "id": "network.beacon",
+        "group": "network",
+        "name": "navigator.sendBeacon",
+        "ms": 2,
+        "status": "pass",
+        "detail": "beacon queued (response unreadable by design)"
+      },
+      {
+        "id": "network.eventsource",
+        "group": "network",
+        "name": "EventSource (SSE) GET",
+        "ms": 166,
+        "status": "pass",
+        "detail": "3 events received"
+      },
+      {
+        "id": "network.websocket",
+        "group": "network",
+        "name": "WebSocket (connect-src ws/wss)",
+        "ms": 12,
+        "status": "pass",
+        "detail": "connected; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+      },
+      {
+        "id": "network.undeclared",
+        "group": "network",
+        "name": "fetch() to an origin not in connectDomains",
+        "ms": 27,
+        "status": "fail",
+        "detail": "blocked by CSP connect-src (as declared)"
+      },
+      {
+        "id": "network.preflightAudit",
+        "group": "network",
+        "name": "Server-side audit: which requests triggered an OPTIONS preflight",
+        "ms": 320,
+        "status": "pass",
+        "detail": "11 simple request shapes reached the server with no OPTIONS; 5 shapes were preflighted (and so failed). Origins seen: https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101.",
+        "data": [
+          {
+            "case": "get-complex",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-accept",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-range",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-custom",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-auth",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-ctype-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "post-textplain",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-form",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "put",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-8k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-15k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-40k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-cred",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "no-cors-post",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "beacon",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          }
+        ]
+      },
+      {
+        "id": "host.capabilities",
+        "group": "host",
+        "name": "Host capabilities (ui/initialize)",
+        "ms": 1,
+        "status": "info",
+        "detail": "{\"openLinks\":{},\"downloadFile\":{},\"serverTools\":{},\"serverResources\":{},\"logging\":{},\"sandbox\":{\"permissions\":{\"clipboardWrite\":{}},\"csp\":{\"connectDomains\":[\"https://api.lab.test:3443\",\"wss://api.lab.test:3443\"],\"resourceDomains\":[\"https://api.lab.test:3443\"]}},\"updateModelContext\":{\"text\":{}},\"message\":{\"text\":{}}}",
+        "data": {
+          "caps": {
+            "openLinks": {},
+            "downloadFile": {},
+            "serverTools": {},
+            "serverResources": {},
+            "logging": {},
+            "sandbox": {
+              "permissions": {
+                "clipboardWrite": {}
+              },
+              "csp": {
+                "connectDomains": [
+                  "https://api.lab.test:3443",
+                  "wss://api.lab.test:3443"
+                ],
+                "resourceDomains": [
+                  "https://api.lab.test:3443"
+                ]
+              }
+            },
+            "updateModelContext": {
+              "text": {}
+            },
+            "message": {
+              "text": {}
+            }
+          },
+          "host": {
+            "name": "lab-emulated-host",
+            "version": "0.1.0"
+          }
+        }
+      },
+      {
+        "id": "host.context",
+        "group": "host",
+        "name": "Host context",
+        "ms": 0,
+        "status": "info",
+        "detail": "{\"toolInfo\":{\"tool\":{\"name\":\"lab_probe\",\"title\":\"Run MCP App capability probe\",\"description\":\"Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wait_seconds\":{\"type\":\"number\",\"minimum\":0,\"maximum\":200},\"label\":{\"type\":\"string\",\"maxLength\":100}},\"$schema\":\"https://json-schema.org/draft/2020-12/",
+        "data": {
+          "toolInfo": {
+            "tool": {
+              "name": "lab_probe",
+              "title": "Run MCP App capability probe",
+              "description": "Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "wait_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              },
+              "_meta": {
+                "ui": {
+                  "resourceUri": "ui://lab/probe.html"
+                },
+                "ui/resourceUri": "ui://lab/probe.html"
+              }
+            }
+          },
+          "theme": "light",
+          "displayMode": "inline",
+          "availableDisplayModes": [
+            "inline",
+            "fullscreen"
+          ],
+          "locale": "en-US",
+          "platform": "web"
+        }
+      },
+      {
+        "id": "host.renderTiming",
+        "group": "host",
+        "name": "View is live while the tool call is still running",
+        "ms": 0,
+        "status": "pass",
+        "detail": "tool-input arrived and no tool-result yet: the server can wait for the view (rendezvous) and return its output as the tool result"
+      },
+      {
+        "id": "host.callServerTool",
+        "group": "host",
+        "name": "tools/call to own server (no CORS involved)",
+        "ms": 24,
+        "status": "pass",
+        "detail": "todo_list OK in 24ms (0 todos)"
+      },
+      {
+        "id": "host.listResources",
+        "group": "host",
+        "name": "resources/list via host",
+        "ms": 19,
+        "status": "pass",
+        "detail": "4 resources"
+      },
+      {
+        "id": "host.updateModelContext",
+        "group": "host",
+        "name": "ui/update-model-context",
+        "ms": 7,
+        "status": "pass",
+        "detail": "accepted"
+      },
+      {
+        "id": "host.otherMethods",
+        "group": "host",
+        "name": "Other view→host methods advertised",
+        "ms": 1,
+        "status": "info",
+        "detail": "message=yes, openLinks=yes, downloadFile=yes, logging=yes, sampling=no, serverTools=yes (ui/message not auto-sent: in claude.ai it posts into the chat)"
+      },
+      {
+        "id": "host.viewTools",
+        "group": "host",
+        "name": "Host listed the view's own tools (app tools)",
+        "ms": 0,
+        "status": "info",
+        "detail": "not (yet) listed by the host"
+      }
+    ],
+    "spec": [
+      {
+        "id": "env.origin",
+        "group": "env",
+        "name": "View origin & context",
+        "ms": 1,
+        "status": "info",
+        "detail": "origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101; ancestors=[\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\",\"https://claude.test:4100\"]; secure=true; crossOriginIsolated=false",
+        "data": {
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "href": "about:srcdoc",
+          "referrer": null,
+          "ancestorOrigins": [
+            "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+            "https://claude.test:4100"
+          ],
+          "isSecureContext": true,
+          "crossOriginIsolated": false,
+          "declaredDomain": "c131526e464ddb63572646a0b270f835.claudemcpcontent.com"
+        }
+      },
+      {
+        "id": "env.csp",
+        "group": "env",
+        "name": "Effective CSP (captured from a deliberate violation)",
+        "ms": 26,
+        "status": "info",
+        "detail": "default-src 'none'; script-src 'self' 'unsafe-inline' https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://api.lab.test:3443; img-src 'self' data: https://api.lab.test:3443; font-src 'self' https://api.lab.test:3443; media-src 'self' data: https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; frame-src 'none'; base-uri 'self'; object-src 'none'",
+        "data": {
+          "policy": "default-src 'none'; script-src 'self' 'unsafe-inline' https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://api.lab.test:3443; img-src 'self' data: https://api.lab.test:3443; font-src 'self' https://api.lab.test:3443; media-src 'self' data: https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; frame-src 'none'; base-uri 'self'; object-src 'none'"
+        }
+      },
+      {
+        "id": "env.sandbox",
+        "group": "env",
+        "name": "Sandbox restrictions",
+        "ms": 3,
+        "status": "info",
+        "detail": "topLocation: SecurityError; cookie: readable; popup: blocked (null); allowSameOrigin: yes",
+        "data": {
+          "topLocation": "SecurityError",
+          "cookie": "readable",
+          "popup": "blocked (null)",
+          "allowSameOrigin": "yes"
+        }
+      },
+      {
+        "id": "env.forms",
+        "group": "env",
+        "name": "Form submission (sandbox allow-forms)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "submit event never fired: the sandbox lacks allow-forms, so <form onSubmit> handlers are dead. Handle Enter/clicks directly."
+      },
+      {
+        "id": "storage.localStorage",
+        "group": "storage",
+        "name": "localStorage",
+        "ms": 1,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 1"
+      },
+      {
+        "id": "storage.indexedDB",
+        "group": "storage",
+        "name": "IndexedDB",
+        "ms": 2,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 1"
+      },
+      {
+        "id": "storage.cacheApi",
+        "group": "storage",
+        "name": "Cache API",
+        "ms": 4,
+        "status": "pass",
+        "detail": "put/match OK: ok"
+      },
+      {
+        "id": "storage.cookie",
+        "group": "storage",
+        "name": "document.cookie (SameSite=None; Secure; Partitioned)",
+        "ms": 1,
+        "status": "pass",
+        "detail": "cookie set and read back (partitioned)"
+      },
+      {
+        "id": "storage.quota",
+        "group": "storage",
+        "name": "navigator.storage estimate / persist",
+        "ms": 6,
+        "status": "info",
+        "detail": "quota=10240 MiB usage=162 KiB persisted=false hasStorageAccess=true",
+        "data": {
+          "est": {
+            "quota": 10737584043,
+            "usage": 165803,
+            "usageDetails": {
+              "caches": 212,
+              "fileSystem": 91863,
+              "indexedDB": 73728
+            }
+          },
+          "persisted": false,
+          "hasAccess": true
+        }
+      },
+      {
+        "id": "storage.opfsMain",
+        "group": "storage",
+        "name": "OPFS from the main thread (getDirectory + createWritable)",
+        "ms": 7,
+        "status": "pass",
+        "detail": "read/write OK; this origin's OPFS has seen 1 previous load(s), last 4s ago",
+        "data": {
+          "count": 2,
+          "firstAt": 1797167667880,
+          "lastAt": 1797167672315
+        }
+      },
+      {
+        "id": "storage.opfsWorker",
+        "group": "storage",
+        "name": "OPFS sync access handle inside a worker",
+        "ms": 100,
+        "status": "fail",
+        "detail": "SQLite worker unavailable"
+      },
+      {
+        "id": "workers.blobClassic",
+        "group": "workers",
+        "name": "Worker from blob: URL (classic)",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.blobModule",
+        "group": "workers",
+        "name": "Worker from blob: URL (type: module)",
+        "ms": 3,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.dataUrl",
+        "group": "workers",
+        "name": "Worker from data: URL",
+        "ms": 6,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.crossOriginUrl",
+        "group": "workers",
+        "name": "Worker from the server's URL (resourceDomains)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to construct 'Worker': Script at 'https://api.lab.test:3443/assets/hello-worker.js' cannot be accessed from origin 'https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101'. (browsers require worker URLs to be same-origin; use blob: + importScripts or fetch)"
+      },
+      {
+        "id": "workers.importScripts",
+        "group": "workers",
+        "name": "blob: worker that importScripts() from the server",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.fetchInWorker",
+        "group": "workers",
+        "name": "fetch() from a worker (connect-src inherited)",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.wasmInWorker",
+        "group": "workers",
+        "name": "WebAssembly inside a worker",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.nested",
+        "group": "workers",
+        "name": "Worker started from inside a worker",
+        "ms": 1,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.shared",
+        "group": "workers",
+        "name": "SharedWorker from blob: URL",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: SharedWorker failed"
+      },
+      {
+        "id": "workers.serviceWorker",
+        "group": "workers",
+        "name": "Service worker registration",
+        "ms": 2,
+        "status": "fail",
+        "detail": "TypeError: Failed to register a ServiceWorker: The URL protocol of the script ('blob:https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/1914fb85-fb1b-4c0b-aa03-985541c4deda') is not supported."
+      },
+      {
+        "id": "js.wasmMain",
+        "group": "js",
+        "name": "WebAssembly on the main thread",
+        "ms": 0,
+        "status": "fail",
+        "detail": "CompileError: WebAssembly.instantiate(): Compiling or instantiating WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self' 'unsafe-inline' https://api.lab.test:3443\"."
+      },
+      {
+        "id": "js.eval",
+        "group": "js",
+        "name": "eval() / new Function()",
+        "ms": 0,
+        "status": "fail",
+        "detail": "EvalError: Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script: script-src 'self' 'unsafe-inline' https://api.lab.test:3443\".\n"
+      },
+      {
+        "id": "js.sharedArrayBuffer",
+        "group": "js",
+        "name": "SharedArrayBuffer / Atomics",
+        "ms": 0,
+        "status": "fail",
+        "detail": "unavailable (crossOriginIsolated=false); rules out sqlite's \"opfs\" VFS, threads, wasm threads"
+      },
+      {
+        "id": "sqlite.open",
+        "group": "sqlite",
+        "name": "sqlite-wasm in a worker",
+        "ms": 0,
+        "status": "fail",
+        "detail": "Error: SQLite worker failed: could not start (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "sqlite.persistence",
+        "group": "sqlite",
+        "name": "SQLite database survives reloads",
+        "ms": 0,
+        "status": "fail",
+        "detail": "no database"
+      },
+      {
+        "id": "sqlite.query",
+        "group": "sqlite",
+        "name": "SQL round trip",
+        "ms": 0,
+        "status": "fail",
+        "detail": "Error: SQLite worker failed: could not start (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "sandbox.srcdocOpaque",
+        "group": "sandbox",
+        "name": "Nested srcdoc iframe, sandbox=allow-scripts (opaque origin)",
+        "ms": 18,
+        "status": "pass",
+        "detail": "origin=null; its localStorage: SecurityError; parent DOM: SecurityError",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.blobFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from blob: URL (sandboxed)",
+        "ms": 3002,
+        "status": "fail",
+        "detail": "blocked by CSP frame-src"
+      },
+      {
+        "id": "sandbox.dataFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from data: URL",
+        "ms": 3002,
+        "status": "fail",
+        "detail": "blocked by CSP frame-src"
+      },
+      {
+        "id": "sandbox.remoteFrame",
+        "group": "sandbox",
+        "name": "Nested iframe of an https/http page (frameDomains)",
+        "ms": 28,
+        "status": "fail",
+        "detail": "blocked by CSP frame-src (frameDomains not granted)"
+      },
+      {
+        "id": "sandbox.workerInOpaqueFrame",
+        "group": "sandbox",
+        "name": "blob: Worker inside an opaque-origin iframe",
+        "ms": 14,
+        "status": "fail",
+        "detail": "worker error"
+      },
+      {
+        "id": "sandbox.threadIsolation",
+        "group": "sandbox",
+        "name": "Does a busy opaque iframe block the view's main thread?",
+        "ms": 821,
+        "status": "info",
+        "detail": "yes: view main thread stalled 704ms (same thread). Use a Worker for untrusted/long-running code."
+      },
+      {
+        "id": "codemode.iframe-worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe-worker\" sandbox",
+        "ms": 17,
+        "status": "fail",
+        "detail": "worker error: could not start inside the opaque iframe (blocked by CSP worker-src/script-src?)",
+        "data": {
+          "ok": false,
+          "error": "worker error: could not start inside the opaque iframe (blocked by CSP worker-src/script-src?)",
+          "logs": [],
+          "calls": [],
+          "sandbox": "iframe-worker",
+          "ms": 16
+        }
+      },
+      {
+        "id": "codemode.worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"worker\" sandbox",
+        "ms": 4,
+        "status": "fail",
+        "detail": "worker error: failed to start",
+        "data": {
+          "ok": false,
+          "error": "worker error: failed to start",
+          "logs": [],
+          "calls": [],
+          "sandbox": "worker",
+          "ms": 4
+        }
+      },
+      {
+        "id": "codemode.iframe",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe\" sandbox",
+        "ms": 61,
+        "status": "pass",
+        "detail": "3 brokered calls in 61ms → {\"serverTodos\":0,\"scratchRows\":\"sql unavailable: SQLite worker failed: could not start (blocked by CSP worker\",\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": "sql unavailable: SQLite worker failed: could not start (blocked by CSP worker",
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 29,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 0,
+              "ok": false
+            },
+            {
+              "kind": "http",
+              "ms": 12,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe",
+          "ms": 61
+        }
+      },
+      {
+        "id": "codemode.timeout",
+        "group": "codemode",
+        "name": "Code mode: runaway script is terminated",
+        "ms": 11,
+        "status": "fail",
+        "detail": "{\"error\":\"worker error: could not start inside the opaque iframe (blocked by CSP worker-src/script-src?)\"}"
+      },
+      {
+        "id": "codemode.isolation",
+        "group": "codemode",
+        "name": "Code mode: what sandboxed code can reach directly",
+        "ms": 15,
+        "status": "fail",
+        "detail": "worker error: could not start inside the opaque iframe (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "network.get-complex",
+        "group": "network",
+        "name": "GET, nested JSON in ?q= (base64url), no custom headers",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=446, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 446,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-accept",
+        "group": "network",
+        "name": "GET + Accept: application/json",
+        "ms": 6,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=35",
+        "data": {
+          "method": "GET",
+          "urlLength": 35,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-range",
+        "group": "network",
+        "name": "GET + Range: bytes=0-99",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "GET",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-custom",
+        "group": "network",
+        "name": "GET + X-Lab-Custom header",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-auth",
+        "group": "network",
+        "name": "GET + Authorization: Bearer",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-ctype-json",
+        "group": "network",
+        "name": "GET + Content-Type: application/json",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.post-textplain",
+        "group": "network",
+        "name": "POST JSON body as text/plain",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=39",
+        "data": {
+          "method": "POST",
+          "urlLength": 39,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "text/plain;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-form",
+        "group": "network",
+        "name": "POST application/x-www-form-urlencoded",
+        "ms": 6,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "POST",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "application/x-www-form-urlencoded;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-json",
+        "group": "network",
+        "name": "POST application/json",
+        "ms": 55,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.put",
+        "group": "network",
+        "name": "PUT",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-8k",
+        "group": "network",
+        "name": "GET with ~8 KiB query",
+        "ms": 10,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=8441, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 8441,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-15k",
+        "group": "network",
+        "name": "GET with ~15 KiB query",
+        "ms": 8,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=15109, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 15109,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-40k",
+        "group": "network",
+        "name": "GET with ~40 KiB query",
+        "ms": 58,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (no preflight; the server rejected the URL: Node's default 16 KiB header limit answers 431 without CORS headers)"
+      },
+      {
+        "id": "network.get-cred",
+        "group": "network",
+        "name": "GET credentials: 'include' (server echoes Origin + ACAC)",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=40",
+        "data": {
+          "method": "GET",
+          "urlLength": 40,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.no-cors-post",
+        "group": "network",
+        "name": "POST mode: 'no-cors' (opaque response)",
+        "ms": 7,
+        "status": "pass",
+        "detail": "request sent; response opaque (unreadable) by design"
+      },
+      {
+        "id": "network.beacon",
+        "group": "network",
+        "name": "navigator.sendBeacon",
+        "ms": 1,
+        "status": "pass",
+        "detail": "beacon queued (response unreadable by design)"
+      },
+      {
+        "id": "network.eventsource",
+        "group": "network",
+        "name": "EventSource (SSE) GET",
+        "ms": 164,
+        "status": "pass",
+        "detail": "3 events received"
+      },
+      {
+        "id": "network.websocket",
+        "group": "network",
+        "name": "WebSocket (connect-src ws/wss)",
+        "ms": 12,
+        "status": "pass",
+        "detail": "connected; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+      },
+      {
+        "id": "network.undeclared",
+        "group": "network",
+        "name": "fetch() to an origin not in connectDomains",
+        "ms": 27,
+        "status": "fail",
+        "detail": "blocked by CSP connect-src (as declared)"
+      },
+      {
+        "id": "network.preflightAudit",
+        "group": "network",
+        "name": "Server-side audit: which requests triggered an OPTIONS preflight",
+        "ms": 318,
+        "status": "pass",
+        "detail": "11 simple request shapes reached the server with no OPTIONS; 5 shapes were preflighted (and so failed). Origins seen: https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101.",
+        "data": [
+          {
+            "case": "get-complex",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-accept",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-range",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-custom",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-auth",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-ctype-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "post-textplain",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-form",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "put",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-8k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-15k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-40k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-cred",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "no-cors-post",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "beacon",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          }
+        ]
+      },
+      {
+        "id": "host.capabilities",
+        "group": "host",
+        "name": "Host capabilities (ui/initialize)",
+        "ms": 2,
+        "status": "info",
+        "detail": "{\"openLinks\":{},\"downloadFile\":{},\"serverTools\":{},\"serverResources\":{},\"logging\":{},\"sandbox\":{\"permissions\":{\"clipboardWrite\":{}},\"csp\":{\"connectDomains\":[\"https://api.lab.test:3443\",\"wss://api.lab.test:3443\"],\"resourceDomains\":[\"https://api.lab.test:3443\"]}},\"updateModelContext\":{\"text\":{}},\"message\":{\"text\":{}}}",
+        "data": {
+          "caps": {
+            "openLinks": {},
+            "downloadFile": {},
+            "serverTools": {},
+            "serverResources": {},
+            "logging": {},
+            "sandbox": {
+              "permissions": {
+                "clipboardWrite": {}
+              },
+              "csp": {
+                "connectDomains": [
+                  "https://api.lab.test:3443",
+                  "wss://api.lab.test:3443"
+                ],
+                "resourceDomains": [
+                  "https://api.lab.test:3443"
+                ]
+              }
+            },
+            "updateModelContext": {
+              "text": {}
+            },
+            "message": {
+              "text": {}
+            }
+          },
+          "host": {
+            "name": "lab-emulated-host",
+            "version": "0.1.0"
+          }
+        }
+      },
+      {
+        "id": "host.context",
+        "group": "host",
+        "name": "Host context",
+        "ms": 1,
+        "status": "info",
+        "detail": "{\"toolInfo\":{\"tool\":{\"name\":\"lab_probe\",\"title\":\"Run MCP App capability probe\",\"description\":\"Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wait_seconds\":{\"type\":\"number\",\"minimum\":0,\"maximum\":200},\"label\":{\"type\":\"string\",\"maxLength\":100}},\"$schema\":\"https://json-schema.org/draft/2020-12/",
+        "data": {
+          "toolInfo": {
+            "tool": {
+              "name": "lab_probe",
+              "title": "Run MCP App capability probe",
+              "description": "Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "wait_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              },
+              "_meta": {
+                "ui": {
+                  "resourceUri": "ui://lab/probe.html"
+                },
+                "ui/resourceUri": "ui://lab/probe.html"
+              }
+            }
+          },
+          "theme": "light",
+          "displayMode": "inline",
+          "availableDisplayModes": [
+            "inline",
+            "fullscreen"
+          ],
+          "locale": "en-US",
+          "platform": "web"
+        }
+      },
+      {
+        "id": "host.renderTiming",
+        "group": "host",
+        "name": "View is live while the tool call is still running",
+        "ms": 0,
+        "status": "pass",
+        "detail": "tool-input arrived and no tool-result yet: the server can wait for the view (rendezvous) and return its output as the tool result"
+      },
+      {
+        "id": "host.callServerTool",
+        "group": "host",
+        "name": "tools/call to own server (no CORS involved)",
+        "ms": 20,
+        "status": "pass",
+        "detail": "todo_list OK in 20ms (0 todos)"
+      },
+      {
+        "id": "host.listResources",
+        "group": "host",
+        "name": "resources/list via host",
+        "ms": 26,
+        "status": "pass",
+        "detail": "4 resources"
+      },
+      {
+        "id": "host.updateModelContext",
+        "group": "host",
+        "name": "ui/update-model-context",
+        "ms": 5,
+        "status": "pass",
+        "detail": "accepted"
+      },
+      {
+        "id": "host.otherMethods",
+        "group": "host",
+        "name": "Other view→host methods advertised",
+        "ms": 1,
+        "status": "info",
+        "detail": "message=yes, openLinks=yes, downloadFile=yes, logging=yes, sampling=no, serverTools=yes (ui/message not auto-sent: in claude.ai it posts into the chat)"
+      },
+      {
+        "id": "host.viewTools",
+        "group": "host",
+        "name": "Host listed the view's own tools (app tools)",
+        "ms": 1,
+        "status": "info",
+        "detail": "not (yet) listed by the host"
+      }
+    ],
+    "opaque": [
+      {
+        "id": "env.origin",
+        "group": "env",
+        "name": "View origin & context",
+        "ms": 1,
+        "status": "info",
+        "detail": "origin=null (opaque: sandbox lacks allow-same-origin); ancestors=[\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\",\"https://claude.test:4100\"]; secure=true; crossOriginIsolated=false",
+        "data": {
+          "origin": "null",
+          "href": "about:srcdoc",
+          "referrer": null,
+          "ancestorOrigins": [
+            "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+            "https://claude.test:4100"
+          ],
+          "isSecureContext": true,
+          "crossOriginIsolated": false,
+          "declaredDomain": "c131526e464ddb63572646a0b270f835.claudemcpcontent.com"
+        }
+      },
+      {
+        "id": "env.csp",
+        "group": "env",
+        "name": "Effective CSP (captured from a deliberate violation)",
+        "ms": 26,
+        "status": "info",
+        "detail": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: https://assets.claude.ai https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://assets.claude.ai https://api.lab.test:3443; img-src 'self' data: blob: https://assets.claude.ai https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; font-src 'self' https://assets.claude.ai https://api.lab.test:3443; media-src 'self' blob: data: https://assets.claude.ai https://api.lab.test:3443; worker-src 'self' blob: https://assets.claude.ai https://api.lab.test:3443; frame-src 'self' blob: data:; base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://claude.test:4100; form-action 'self'; upgrade-insecure-requests; block-all-mixed-content",
+        "data": {
+          "policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: https://assets.claude.ai https://api.lab.test:3443; style-src 'self' 'unsafe-inline' https://assets.claude.ai https://api.lab.test:3443; img-src 'self' data: blob: https://assets.claude.ai https://api.lab.test:3443; connect-src 'self' https://api.lab.test:3443 wss://api.lab.test:3443; font-src 'self' https://assets.claude.ai https://api.lab.test:3443; media-src 'self' blob: data: https://assets.claude.ai https://api.lab.test:3443; worker-src 'self' blob: https://assets.claude.ai https://api.lab.test:3443; frame-src 'self' blob: data:; base-uri 'self'; object-src 'none'; frame-ancestors 'self' https://claude.test:4100; form-action 'self'; upgrade-insecure-requests; block-all-mixed-content"
+        }
+      },
+      {
+        "id": "env.sandbox",
+        "group": "env",
+        "name": "Sandbox restrictions",
+        "ms": 2,
+        "status": "info",
+        "detail": "topLocation: SecurityError; cookie: SecurityError; popup: blocked (null); allowSameOrigin: no (opaque origin)",
+        "data": {
+          "topLocation": "SecurityError",
+          "cookie": "SecurityError",
+          "popup": "blocked (null)",
+          "allowSameOrigin": "no (opaque origin)"
+        }
+      },
+      {
+        "id": "env.forms",
+        "group": "env",
+        "name": "Form submission (sandbox allow-forms)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "submit event never fired: the sandbox lacks allow-forms, so <form onSubmit> handlers are dead. Handle Enter/clicks directly."
+      },
+      {
+        "id": "storage.localStorage",
+        "group": "storage",
+        "name": "localStorage",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to read the 'localStorage' property from 'Window': The document is sandboxed and lacks the 'allow-same-origin' flag."
+      },
+      {
+        "id": "storage.indexedDB",
+        "group": "storage",
+        "name": "IndexedDB",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to execute 'open' on 'IDBFactory': access to the Indexed Database API is denied in this context."
+      },
+      {
+        "id": "storage.cacheApi",
+        "group": "storage",
+        "name": "Cache API",
+        "ms": 0,
+        "status": "fail",
+        "detail": "SecurityError: Failed to read the 'caches' property from 'Window': Cache storage is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."
+      },
+      {
+        "id": "storage.cookie",
+        "group": "storage",
+        "name": "document.cookie (SameSite=None; Secure; Partitioned)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to set the 'cookie' property on 'Document': The document is sandboxed and lacks the 'allow-same-origin' flag."
+      },
+      {
+        "id": "storage.quota",
+        "group": "storage",
+        "name": "navigator.storage estimate / persist",
+        "ms": 1,
+        "status": "fail",
+        "detail": "TypeError: Failed to execute 'estimate' on 'StorageManager': The operation is not supported in this context."
+      },
+      {
+        "id": "storage.opfsMain",
+        "group": "storage",
+        "name": "OPFS from the main thread (getDirectory + createWritable)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Storage directory access is denied because the context is sandboxed and lacks the 'allow-same-origin' flag."
+      },
+      {
+        "id": "storage.opfsWorker",
+        "group": "storage",
+        "name": "OPFS sync access handle inside a worker",
+        "ms": 228,
+        "status": "fail",
+        "detail": "TypeError: Cannot read properties of undefined (reading 'getDirectory')",
+        "data": {
+          "crossOriginIsolated": false,
+          "sharedArrayBuffer": false,
+          "hasStorageGetDirectory": false,
+          "hasSyncAccessHandle": false,
+          "syncAccessHandleError": "TypeError: Cannot read properties of undefined (reading 'getDirectory')"
+        }
+      },
+      {
+        "id": "workers.blobClassic",
+        "group": "workers",
+        "name": "Worker from blob: URL (classic)",
+        "ms": 21,
+        "status": "pass",
+        "detail": "ran at blob:null/6c8079e7-531a-469e-81b2-5b65cd…",
+        "data": {
+          "href": "blob:null/6c8079e7-531a-469e-81b2-5b65cd",
+          "importScripts": "function"
+        }
+      },
+      {
+        "id": "workers.blobModule",
+        "group": "workers",
+        "name": "Worker from blob: URL (type: module)",
+        "ms": 33,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.dataUrl",
+        "group": "workers",
+        "name": "Worker from data: URL",
+        "ms": 2,
+        "status": "fail",
+        "detail": "Error: worker failed to load (blocked by CSP worker-src/script-src?)"
+      },
+      {
+        "id": "workers.crossOriginUrl",
+        "group": "workers",
+        "name": "Worker from the server's URL (resourceDomains)",
+        "ms": 4,
+        "status": "fail",
+        "detail": "SecurityError: Failed to construct 'Worker': Script at 'https://api.lab.test:3443/assets/hello-worker.js' cannot be accessed from origin 'null'. (browsers require worker URLs to be same-origin; use blob: + importScripts or fetch)"
+      },
+      {
+        "id": "workers.importScripts",
+        "group": "workers",
+        "name": "blob: worker that importScripts() from the server",
+        "ms": 33,
+        "status": "pass",
+        "detail": "hello from cross-origin worker script"
+      },
+      {
+        "id": "workers.fetchInWorker",
+        "group": "workers",
+        "name": "fetch() from a worker (connect-src inherited)",
+        "ms": 37,
+        "status": "pass",
+        "detail": "ok origin=null"
+      },
+      {
+        "id": "workers.wasmInWorker",
+        "group": "workers",
+        "name": "WebAssembly inside a worker",
+        "ms": 19,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "workers.nested",
+        "group": "workers",
+        "name": "Worker started from inside a worker",
+        "ms": 28,
+        "status": "pass",
+        "detail": "inner ok"
+      },
+      {
+        "id": "workers.shared",
+        "group": "workers",
+        "name": "SharedWorker from blob: URL",
+        "ms": 4,
+        "status": "fail",
+        "detail": "SecurityError: Failed to construct 'SharedWorker': Access to shared workers is denied to origin 'null'."
+      },
+      {
+        "id": "workers.serviceWorker",
+        "group": "workers",
+        "name": "Service worker registration",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to read the 'serviceWorker' property from 'Navigator': Service worker is disabled because the context is sandboxed and lacks the 'allow-same-origin' flag."
+      },
+      {
+        "id": "js.wasmMain",
+        "group": "js",
+        "name": "WebAssembly on the main thread",
+        "ms": 2,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "js.eval",
+        "group": "js",
+        "name": "eval() / new Function()",
+        "ms": 1,
+        "status": "pass",
+        "detail": "eval=2, new Function=42"
+      },
+      {
+        "id": "js.sharedArrayBuffer",
+        "group": "js",
+        "name": "SharedArrayBuffer / Atomics",
+        "ms": 1,
+        "status": "fail",
+        "detail": "unavailable (crossOriginIsolated=false); rules out sqlite's \"opfs\" VFS, threads, wasm threads"
+      },
+      {
+        "id": "sqlite.open",
+        "group": "sqlite",
+        "name": "sqlite-wasm in a worker",
+        "ms": 1,
+        "status": "warn",
+        "detail": "SQLite 3.55.0, vfs=memory (OPFS failed: Missing required OPFS APIs.); this view owns it; wasm via resources/read (542 KiB base64 gzip) in 137ms; init 33ms",
+        "data": {
+          "vfs": "memory",
+          "opfsError": "Missing required OPFS APIs.",
+          "persistent": false,
+          "sqliteVersion": "3.55.0",
+          "initMs": 33,
+          "opens": 1,
+          "lastOpenedAt": null,
+          "location": "blob:null/eeb90376-2752-425e-b7fe-433f4db7a944",
+          "wasmSource": "resources/read (542 KiB base64 gzip)",
+          "wasmLoadMs": 137,
+          "role": "owner",
+          "ownerView": "296812f6",
+          "attempts": 1,
+          "promotedBecause": "Web Locks unavailable here"
+        }
+      },
+      {
+        "id": "sqlite.persistence",
+        "group": "sqlite",
+        "name": "SQLite database survives reloads",
+        "ms": 1,
+        "status": "fail",
+        "detail": "in-memory only"
+      },
+      {
+        "id": "sqlite.query",
+        "group": "sqlite",
+        "name": "SQL round trip",
+        "ms": 11,
+        "status": "pass",
+        "detail": "ok; local todos: 0"
+      },
+      {
+        "id": "sandbox.srcdocOpaque",
+        "group": "sandbox",
+        "name": "Nested srcdoc iframe, sandbox=allow-scripts (opaque origin)",
+        "ms": 21,
+        "status": "pass",
+        "detail": "origin=null; its localStorage: SecurityError; parent DOM: SecurityError",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.blobFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from blob: URL (sandboxed)",
+        "ms": 29,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.dataFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from data: URL",
+        "ms": 19,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": false
+        }
+      },
+      {
+        "id": "sandbox.remoteFrame",
+        "group": "sandbox",
+        "name": "Nested iframe of an https/http page (frameDomains)",
+        "ms": 27,
+        "status": "fail",
+        "detail": "blocked by CSP frame-src (frameDomains not granted)"
+      },
+      {
+        "id": "sandbox.workerInOpaqueFrame",
+        "group": "sandbox",
+        "name": "blob: Worker inside an opaque-origin iframe",
+        "ms": 23,
+        "status": "pass",
+        "detail": "worker origin=null"
+      },
+      {
+        "id": "sandbox.threadIsolation",
+        "group": "sandbox",
+        "name": "Does a busy opaque iframe block the view's main thread?",
+        "ms": 822,
+        "status": "info",
+        "detail": "yes: view main thread stalled 704ms (same thread). Use a Worker for untrusted/long-running code."
+      },
+      {
+        "id": "codemode.iframe-worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe-worker\" sandbox",
+        "ms": 53,
+        "status": "pass",
+        "detail": "5 brokered calls in 52ms → {\"serverTodos\":0,\"scratchRows\":1,\"echoStatus\":200,\"seenOrigin\":\"null\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 1,
+            "echoStatus": 200,
+            "seenOrigin": "null"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe-worker",
+          "ms": 52
+        }
+      },
+      {
+        "id": "codemode.worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"worker\" sandbox",
+        "ms": 43,
+        "status": "pass",
+        "detail": "5 brokered calls in 43ms → {\"serverTodos\":0,\"scratchRows\":2,\"echoStatus\":200,\"seenOrigin\":\"null\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 2,
+            "echoStatus": 200,
+            "seenOrigin": "null"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 7,
+              "ok": true
+            }
+          ],
+          "sandbox": "worker",
+          "ms": 43
+        }
+      },
+      {
+        "id": "codemode.iframe",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe\" sandbox",
+        "ms": 55,
+        "status": "pass",
+        "detail": "5 brokered calls in 55ms → {\"serverTodos\":0,\"scratchRows\":3,\"echoStatus\":200,\"seenOrigin\":\"null\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 3,
+            "echoStatus": 200,
+            "seenOrigin": "null"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 13,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 1,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 3,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 13,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe",
+          "ms": 55
+        }
+      },
+      {
+        "id": "codemode.timeout",
+        "group": "codemode",
+        "name": "Code mode: runaway script is terminated",
+        "ms": 502,
+        "status": "pass",
+        "detail": "terminated after 502ms; view stayed responsive"
+      },
+      {
+        "id": "codemode.isolation",
+        "group": "codemode",
+        "name": "Code mode: what sandboxed code can reach directly",
+        "ms": 37,
+        "status": "pass",
+        "detail": "{\"fetch\":\"undefined\",\"indexedDB\":\"undefined\",\"storage\":\"undefined\",\"origin\":\"null\",\"opfs\":\"TypeError\"}"
+      },
+      {
+        "id": "network.get-complex",
+        "group": "network",
+        "name": "GET, nested JSON in ?q= (base64url), no custom headers",
+        "ms": 7,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=446, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 446,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-accept",
+        "group": "network",
+        "name": "GET + Accept: application/json",
+        "ms": 6,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=35",
+        "data": {
+          "method": "GET",
+          "urlLength": 35,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-range",
+        "group": "network",
+        "name": "GET + Range: bytes=0-99",
+        "ms": 4,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=34",
+        "data": {
+          "method": "GET",
+          "urlLength": 34,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-custom",
+        "group": "network",
+        "name": "GET + X-Lab-Custom header",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-auth",
+        "group": "network",
+        "name": "GET + Authorization: Bearer",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-ctype-json",
+        "group": "network",
+        "name": "GET + Content-Type: application/json",
+        "ms": 74,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.post-textplain",
+        "group": "network",
+        "name": "POST JSON body as text/plain",
+        "ms": 10,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=39",
+        "data": {
+          "method": "POST",
+          "urlLength": 39,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "text/plain;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-form",
+        "group": "network",
+        "name": "POST application/x-www-form-urlencoded",
+        "ms": 18,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=34",
+        "data": {
+          "method": "POST",
+          "urlLength": 34,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "application/x-www-form-urlencoded;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-json",
+        "group": "network",
+        "name": "POST application/json",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.put",
+        "group": "network",
+        "name": "PUT",
+        "ms": 56,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-8k",
+        "group": "network",
+        "name": "GET with ~8 KiB query",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=8441, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 8441,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-15k",
+        "group": "network",
+        "name": "GET with ~15 KiB query",
+        "ms": 8,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=15109, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 15109,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-40k",
+        "group": "network",
+        "name": "GET with ~40 KiB query",
+        "ms": 61,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (no preflight; the server rejected the URL: Node's default 16 KiB header limit answers 431 without CORS headers)"
+      },
+      {
+        "id": "network.get-cred",
+        "group": "network",
+        "name": "GET credentials: 'include' (server echoes Origin + ACAC)",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=null, urlLength=40",
+        "data": {
+          "method": "GET",
+          "urlLength": 40,
+          "origin": "null",
+          "referer": null,
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.no-cors-post",
+        "group": "network",
+        "name": "POST mode: 'no-cors' (opaque response)",
+        "ms": 17,
+        "status": "pass",
+        "detail": "request sent; response opaque (unreadable) by design"
+      },
+      {
+        "id": "network.beacon",
+        "group": "network",
+        "name": "navigator.sendBeacon",
+        "ms": 2,
+        "status": "pass",
+        "detail": "beacon queued (response unreadable by design)"
+      },
+      {
+        "id": "network.eventsource",
+        "group": "network",
+        "name": "EventSource (SSE) GET",
+        "ms": 161,
+        "status": "pass",
+        "detail": "3 events received"
+      },
+      {
+        "id": "network.websocket",
+        "group": "network",
+        "name": "WebSocket (connect-src ws/wss)",
+        "ms": 16,
+        "status": "pass",
+        "detail": "connected; server saw Origin=null"
+      },
+      {
+        "id": "network.undeclared",
+        "group": "network",
+        "name": "fetch() to an origin not in connectDomains",
+        "ms": 29,
+        "status": "fail",
+        "detail": "blocked by CSP connect-src (as declared)"
+      },
+      {
+        "id": "network.preflightAudit",
+        "group": "network",
+        "name": "Server-side audit: which requests triggered an OPTIONS preflight",
+        "ms": 319,
+        "status": "pass",
+        "detail": "11 simple request shapes reached the server with no OPTIONS; 5 shapes were preflighted (and so failed). Origins seen: null.",
+        "data": [
+          {
+            "case": "get-complex",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-accept",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-range",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-custom",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-auth",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-ctype-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "post-textplain",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-form",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "put",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-8k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-15k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-40k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-cred",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "no-cors-post",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "beacon",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          }
+        ]
+      },
+      {
+        "id": "host.capabilities",
+        "group": "host",
+        "name": "Host capabilities (ui/initialize)",
+        "ms": 1,
+        "status": "info",
+        "detail": "{\"openLinks\":{},\"downloadFile\":{},\"serverTools\":{},\"serverResources\":{},\"logging\":{},\"sandbox\":{\"permissions\":{\"clipboardWrite\":{}},\"csp\":{\"connectDomains\":[\"https://api.lab.test:3443\",\"wss://api.lab.test:3443\"],\"resourceDomains\":[\"https://api.lab.test:3443\"]}},\"updateModelContext\":{\"text\":{}},\"message\":{\"text\":{}}}",
+        "data": {
+          "caps": {
+            "openLinks": {},
+            "downloadFile": {},
+            "serverTools": {},
+            "serverResources": {},
+            "logging": {},
+            "sandbox": {
+              "permissions": {
+                "clipboardWrite": {}
+              },
+              "csp": {
+                "connectDomains": [
+                  "https://api.lab.test:3443",
+                  "wss://api.lab.test:3443"
+                ],
+                "resourceDomains": [
+                  "https://api.lab.test:3443"
+                ]
+              }
+            },
+            "updateModelContext": {
+              "text": {}
+            },
+            "message": {
+              "text": {}
+            }
+          },
+          "host": {
+            "name": "lab-emulated-host",
+            "version": "0.1.0"
+          }
+        }
+      },
+      {
+        "id": "host.context",
+        "group": "host",
+        "name": "Host context",
+        "ms": 1,
+        "status": "info",
+        "detail": "{\"toolInfo\":{\"tool\":{\"name\":\"lab_probe\",\"title\":\"Run MCP App capability probe\",\"description\":\"Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wait_seconds\":{\"type\":\"number\",\"minimum\":0,\"maximum\":200},\"label\":{\"type\":\"string\",\"maxLength\":100}},\"$schema\":\"https://json-schema.org/draft/2020-12/",
+        "data": {
+          "toolInfo": {
+            "tool": {
+              "name": "lab_probe",
+              "title": "Run MCP App capability probe",
+              "description": "Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "wait_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              },
+              "_meta": {
+                "ui": {
+                  "resourceUri": "ui://lab/probe.html"
+                },
+                "ui/resourceUri": "ui://lab/probe.html"
+              }
+            }
+          },
+          "theme": "light",
+          "displayMode": "inline",
+          "availableDisplayModes": [
+            "inline",
+            "fullscreen"
+          ],
+          "locale": "en-US",
+          "platform": "web"
+        }
+      },
+      {
+        "id": "host.renderTiming",
+        "group": "host",
+        "name": "View is live while the tool call is still running",
+        "ms": 0,
+        "status": "pass",
+        "detail": "tool-input arrived and no tool-result yet: the server can wait for the view (rendezvous) and return its output as the tool result"
+      },
+      {
+        "id": "host.callServerTool",
+        "group": "host",
+        "name": "tools/call to own server (no CORS involved)",
+        "ms": 28,
+        "status": "pass",
+        "detail": "todo_list OK in 28ms (0 todos)"
+      },
+      {
+        "id": "host.listResources",
+        "group": "host",
+        "name": "resources/list via host",
+        "ms": 28,
+        "status": "pass",
+        "detail": "4 resources"
+      },
+      {
+        "id": "host.updateModelContext",
+        "group": "host",
+        "name": "ui/update-model-context",
+        "ms": 8,
+        "status": "pass",
+        "detail": "accepted"
+      },
+      {
+        "id": "host.otherMethods",
+        "group": "host",
+        "name": "Other view→host methods advertised",
+        "ms": 1,
+        "status": "info",
+        "detail": "message=yes, openLinks=yes, downloadFile=yes, logging=yes, sampling=no, serverTools=yes (ui/message not auto-sent: in claude.ai it posts into the chat)"
+      },
+      {
+        "id": "host.viewTools",
+        "group": "host",
+        "name": "Host listed the view's own tools (app tools)",
+        "ms": 0,
+        "status": "info",
+        "detail": "not (yet) listed by the host"
+      }
+    ],
+    "open": [
+      {
+        "id": "env.origin",
+        "group": "env",
+        "name": "View origin & context",
+        "ms": 1,
+        "status": "info",
+        "detail": "origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101; ancestors=[\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\",\"https://claude.test:4100\"]; secure=true; crossOriginIsolated=false",
+        "data": {
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "href": "about:srcdoc",
+          "referrer": null,
+          "ancestorOrigins": [
+            "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+            "https://claude.test:4100"
+          ],
+          "isSecureContext": true,
+          "crossOriginIsolated": false,
+          "declaredDomain": "c131526e464ddb63572646a0b270f835.claudemcpcontent.com"
+        }
+      },
+      {
+        "id": "env.csp",
+        "group": "env",
+        "name": "Effective CSP (captured from a deliberate violation)",
+        "ms": 1220,
+        "status": "info",
+        "detail": "no CSP violation observed: the view appears to run without a Content-Security-Policy"
+      },
+      {
+        "id": "env.sandbox",
+        "group": "env",
+        "name": "Sandbox restrictions",
+        "ms": 3,
+        "status": "info",
+        "detail": "topLocation: SecurityError; cookie: readable; popup: blocked (null); allowSameOrigin: yes",
+        "data": {
+          "topLocation": "SecurityError",
+          "cookie": "readable",
+          "popup": "blocked (null)",
+          "allowSameOrigin": "yes"
+        }
+      },
+      {
+        "id": "env.forms",
+        "group": "env",
+        "name": "Form submission (sandbox allow-forms)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "submit event never fired: the sandbox lacks allow-forms, so <form onSubmit> handlers are dead. Handle Enter/clicks directly."
+      },
+      {
+        "id": "storage.localStorage",
+        "group": "storage",
+        "name": "localStorage",
+        "ms": 1,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 2"
+      },
+      {
+        "id": "storage.indexedDB",
+        "group": "storage",
+        "name": "IndexedDB",
+        "ms": 4,
+        "status": "pass",
+        "detail": "read/write OK; previous loads seen: 2"
+      },
+      {
+        "id": "storage.cacheApi",
+        "group": "storage",
+        "name": "Cache API",
+        "ms": 5,
+        "status": "pass",
+        "detail": "put/match OK: ok"
+      },
+      {
+        "id": "storage.cookie",
+        "group": "storage",
+        "name": "document.cookie (SameSite=None; Secure; Partitioned)",
+        "ms": 1,
+        "status": "pass",
+        "detail": "cookie set and read back (partitioned)"
+      },
+      {
+        "id": "storage.quota",
+        "group": "storage",
+        "name": "navigator.storage estimate / persist",
+        "ms": 2,
+        "status": "info",
+        "detail": "quota=10240 MiB usage=162 KiB persisted=false hasStorageAccess=true",
+        "data": {
+          "est": {
+            "quota": 10737584043,
+            "usage": 165803,
+            "usageDetails": {
+              "caches": 212,
+              "fileSystem": 91863,
+              "indexedDB": 73728
+            }
+          },
+          "persisted": false,
+          "hasAccess": true
+        }
+      },
+      {
+        "id": "storage.opfsMain",
+        "group": "storage",
+        "name": "OPFS from the main thread (getDirectory + createWritable)",
+        "ms": 14,
+        "status": "pass",
+        "detail": "read/write OK; this origin's OPFS has seen 2 previous load(s), last 14s ago",
+        "data": {
+          "count": 3,
+          "firstAt": 1797167667880,
+          "lastAt": 1797167685946
+        }
+      },
+      {
+        "id": "storage.opfsWorker",
+        "group": "storage",
+        "name": "OPFS sync access handle inside a worker",
+        "ms": 248,
+        "status": "pass",
+        "detail": "createSyncAccessHandle read/write OK in a blob: worker",
+        "data": {
+          "crossOriginIsolated": false,
+          "sharedArrayBuffer": false,
+          "hasStorageGetDirectory": true,
+          "hasSyncAccessHandle": true,
+          "syncAccessHandleRoundTrip": "hello"
+        }
+      },
+      {
+        "id": "workers.blobClassic",
+        "group": "workers",
+        "name": "Worker from blob: URL (classic)",
+        "ms": 17,
+        "status": "pass",
+        "detail": "ran at blob:https://c131526e464ddb63572646a0b27…",
+        "data": {
+          "href": "blob:https://c131526e464ddb63572646a0b27",
+          "importScripts": "function"
+        }
+      },
+      {
+        "id": "workers.blobModule",
+        "group": "workers",
+        "name": "Worker from blob: URL (type: module)",
+        "ms": 10,
+        "status": "pass",
+        "detail": "module worker ran"
+      },
+      {
+        "id": "workers.dataUrl",
+        "group": "workers",
+        "name": "Worker from data: URL",
+        "ms": 8,
+        "status": "pass",
+        "detail": "ran with origin null"
+      },
+      {
+        "id": "workers.crossOriginUrl",
+        "group": "workers",
+        "name": "Worker from the server's URL (resourceDomains)",
+        "ms": 1,
+        "status": "fail",
+        "detail": "SecurityError: Failed to construct 'Worker': Script at 'https://api.lab.test:3443/assets/hello-worker.js' cannot be accessed from origin 'https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101'. (browsers require worker URLs to be same-origin; use blob: + importScripts or fetch)"
+      },
+      {
+        "id": "workers.importScripts",
+        "group": "workers",
+        "name": "blob: worker that importScripts() from the server",
+        "ms": 19,
+        "status": "pass",
+        "detail": "hello from cross-origin worker script"
+      },
+      {
+        "id": "workers.fetchInWorker",
+        "group": "workers",
+        "name": "fetch() from a worker (connect-src inherited)",
+        "ms": 21,
+        "status": "pass",
+        "detail": "ok origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+      },
+      {
+        "id": "workers.wasmInWorker",
+        "group": "workers",
+        "name": "WebAssembly inside a worker",
+        "ms": 17,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "workers.nested",
+        "group": "workers",
+        "name": "Worker started from inside a worker",
+        "ms": 23,
+        "status": "pass",
+        "detail": "inner ok"
+      },
+      {
+        "id": "workers.shared",
+        "group": "workers",
+        "name": "SharedWorker from blob: URL",
+        "ms": 13,
+        "status": "pass",
+        "detail": "shared ok"
+      },
+      {
+        "id": "workers.serviceWorker",
+        "group": "workers",
+        "name": "Service worker registration",
+        "ms": 1,
+        "status": "fail",
+        "detail": "TypeError: Failed to register a ServiceWorker: The URL protocol of the script ('blob:https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/bca86a56-b560-40b0-996b-de686d4eb32a') is not supported."
+      },
+      {
+        "id": "js.wasmMain",
+        "group": "js",
+        "name": "WebAssembly on the main thread",
+        "ms": 1,
+        "status": "pass",
+        "detail": "2+3=5"
+      },
+      {
+        "id": "js.eval",
+        "group": "js",
+        "name": "eval() / new Function()",
+        "ms": 0,
+        "status": "pass",
+        "detail": "eval=2, new Function=42"
+      },
+      {
+        "id": "js.sharedArrayBuffer",
+        "group": "js",
+        "name": "SharedArrayBuffer / Atomics",
+        "ms": 0,
+        "status": "fail",
+        "detail": "unavailable (crossOriginIsolated=false); rules out sqlite's \"opfs\" VFS, threads, wasm threads"
+      },
+      {
+        "id": "sqlite.open",
+        "group": "sqlite",
+        "name": "sqlite-wasm in a worker",
+        "ms": 0,
+        "status": "pass",
+        "detail": "SQLite 3.55.0, vfs=opfs-sahpool; this view owns it; wasm via resources/read (542 KiB base64 gzip) in 90ms; init 35ms",
+        "data": {
+          "vfs": "opfs-sahpool",
+          "persistent": true,
+          "sqliteVersion": "3.55.0",
+          "initMs": 35,
+          "opens": 2,
+          "lastOpenedAt": 1797167668182,
+          "location": "blob:https://c131526e464ddb63572646a0b270f835.claudemcpconte",
+          "wasmSource": "resources/read (542 KiB base64 gzip)",
+          "wasmLoadMs": 90,
+          "role": "owner",
+          "ownerView": "c8097c57",
+          "attempts": 1
+        }
+      },
+      {
+        "id": "sqlite.persistence",
+        "group": "sqlite",
+        "name": "SQLite database survives reloads",
+        "ms": 0,
+        "status": "pass",
+        "detail": "opened 2 times; last open 18s ago"
+      },
+      {
+        "id": "sqlite.query",
+        "group": "sqlite",
+        "name": "SQL round trip",
+        "ms": 32,
+        "status": "pass",
+        "detail": "ok; local todos: 0"
+      },
+      {
+        "id": "sandbox.srcdocOpaque",
+        "group": "sandbox",
+        "name": "Nested srcdoc iframe, sandbox=allow-scripts (opaque origin)",
+        "ms": 17,
+        "status": "pass",
+        "detail": "origin=null; its localStorage: SecurityError; parent DOM: SecurityError",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.blobFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from blob: URL (sandboxed)",
+        "ms": 18,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": true
+        }
+      },
+      {
+        "id": "sandbox.dataFrame",
+        "group": "sandbox",
+        "name": "Nested iframe from data: URL",
+        "ms": 15,
+        "status": "pass",
+        "detail": "origin=null",
+        "data": {
+          "type": "lab-frame",
+          "origin": "null",
+          "ls": "SecurityError",
+          "parentDom": "SecurityError",
+          "secure": false
+        }
+      },
+      {
+        "id": "sandbox.remoteFrame",
+        "group": "sandbox",
+        "name": "Nested iframe of an https/http page (frameDomains)",
+        "ms": 1504,
+        "status": "pass",
+        "detail": "no frame-src violation; frame navigated"
+      },
+      {
+        "id": "sandbox.workerInOpaqueFrame",
+        "group": "sandbox",
+        "name": "blob: Worker inside an opaque-origin iframe",
+        "ms": 29,
+        "status": "pass",
+        "detail": "worker origin=null"
+      },
+      {
+        "id": "sandbox.threadIsolation",
+        "group": "sandbox",
+        "name": "Does a busy opaque iframe block the view's main thread?",
+        "ms": 831,
+        "status": "info",
+        "detail": "yes: view main thread stalled 706ms (same thread). Use a Worker for untrusted/long-running code."
+      },
+      {
+        "id": "codemode.iframe-worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe-worker\" sandbox",
+        "ms": 83,
+        "status": "pass",
+        "detail": "5 brokered calls in 82ms → {\"serverTodos\":0,\"scratchRows\":4,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 4,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 4,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 26,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe-worker",
+          "ms": 82
+        }
+      },
+      {
+        "id": "codemode.worker",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"worker\" sandbox",
+        "ms": 69,
+        "status": "pass",
+        "detail": "5 brokered calls in 69ms → {\"serverTodos\":0,\"scratchRows\":5,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 5,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 19,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "worker",
+          "ms": 69
+        }
+      },
+      {
+        "id": "codemode.iframe",
+        "group": "codemode",
+        "name": "Code mode: compose tools + sql + http in a \"iframe\" sandbox",
+        "ms": 67,
+        "status": "pass",
+        "detail": "5 brokered calls in 67ms → {\"serverTodos\":0,\"scratchRows\":6,\"echoStatus\":200,\"seenOrigin\":\"https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101\"}",
+        "data": {
+          "ok": true,
+          "value": {
+            "serverTodos": 0,
+            "scratchRows": 6,
+            "echoStatus": 200,
+            "seenOrigin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+          },
+          "logs": [
+            "server todos 0"
+          ],
+          "calls": [
+            {
+              "kind": "tool",
+              "name": "todo_list",
+              "ms": 15,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 3,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 17,
+              "ok": true
+            },
+            {
+              "kind": "sql",
+              "ms": 2,
+              "ok": true
+            },
+            {
+              "kind": "http",
+              "ms": 6,
+              "ok": true
+            }
+          ],
+          "sandbox": "iframe",
+          "ms": 67
+        }
+      },
+      {
+        "id": "codemode.timeout",
+        "group": "codemode",
+        "name": "Code mode: runaway script is terminated",
+        "ms": 503,
+        "status": "pass",
+        "detail": "terminated after 502ms; view stayed responsive"
+      },
+      {
+        "id": "codemode.isolation",
+        "group": "codemode",
+        "name": "Code mode: what sandboxed code can reach directly",
+        "ms": 22,
+        "status": "pass",
+        "detail": "{\"fetch\":\"undefined\",\"indexedDB\":\"undefined\",\"storage\":\"undefined\",\"origin\":\"null\",\"opfs\":\"TypeError\"}"
+      },
+      {
+        "id": "network.get-complex",
+        "group": "network",
+        "name": "GET, nested JSON in ?q= (base64url), no custom headers",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=446, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 446,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-accept",
+        "group": "network",
+        "name": "GET + Accept: application/json",
+        "ms": 8,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=35",
+        "data": {
+          "method": "GET",
+          "urlLength": 35,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-range",
+        "group": "network",
+        "name": "GET + Range: bytes=0-99",
+        "ms": 5,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "GET",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-custom",
+        "group": "network",
+        "name": "GET + X-Lab-Custom header",
+        "ms": 56,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-auth",
+        "group": "network",
+        "name": "GET + Authorization: Bearer",
+        "ms": 62,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-ctype-json",
+        "group": "network",
+        "name": "GET + Content-Type: application/json",
+        "ms": 57,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.post-textplain",
+        "group": "network",
+        "name": "POST JSON body as text/plain",
+        "ms": 9,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=39",
+        "data": {
+          "method": "POST",
+          "urlLength": 39,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "text/plain;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-form",
+        "group": "network",
+        "name": "POST application/x-www-form-urlencoded",
+        "ms": 13,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=34",
+        "data": {
+          "method": "POST",
+          "urlLength": 34,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": "application/x-www-form-urlencoded;charset=UTF-8",
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.post-json",
+        "group": "network",
+        "name": "POST application/json",
+        "ms": 56,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.put",
+        "group": "network",
+        "name": "PUT",
+        "ms": 59,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (preflight refused: server answers OPTIONS with 405)"
+      },
+      {
+        "id": "network.get-8k",
+        "group": "network",
+        "name": "GET with ~8 KiB query",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=8441, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 8441,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-15k",
+        "group": "network",
+        "name": "GET with ~15 KiB query",
+        "ms": 16,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=15109, q decoded OK",
+        "data": {
+          "method": "GET",
+          "urlLength": 15109,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.get-40k",
+        "group": "network",
+        "name": "GET with ~40 KiB query",
+        "ms": 63,
+        "status": "fail",
+        "detail": "TypeError: Failed to fetch (no preflight; the server rejected the URL: Node's default 16 KiB header limit answers 431 without CORS headers)"
+      },
+      {
+        "id": "network.get-cred",
+        "group": "network",
+        "name": "GET credentials: 'include' (server echoes Origin + ACAC)",
+        "ms": 11,
+        "status": "pass",
+        "detail": "HTTP 200; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101, urlLength=40",
+        "data": {
+          "method": "GET",
+          "urlLength": 40,
+          "origin": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101",
+          "referer": "https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101/",
+          "secFetchSite": "cross-site",
+          "secFetchMode": "cors",
+          "contentType": null,
+          "cookie": null
+        }
+      },
+      {
+        "id": "network.no-cors-post",
+        "group": "network",
+        "name": "POST mode: 'no-cors' (opaque response)",
+        "ms": 13,
+        "status": "pass",
+        "detail": "request sent; response opaque (unreadable) by design"
+      },
+      {
+        "id": "network.beacon",
+        "group": "network",
+        "name": "navigator.sendBeacon",
+        "ms": 1,
+        "status": "pass",
+        "detail": "beacon queued (response unreadable by design)"
+      },
+      {
+        "id": "network.eventsource",
+        "group": "network",
+        "name": "EventSource (SSE) GET",
+        "ms": 167,
+        "status": "pass",
+        "detail": "3 events received"
+      },
+      {
+        "id": "network.websocket",
+        "group": "network",
+        "name": "WebSocket (connect-src ws/wss)",
+        "ms": 10,
+        "status": "pass",
+        "detail": "connected; server saw Origin=https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101"
+      },
+      {
+        "id": "network.undeclared",
+        "group": "network",
+        "name": "fetch() to an origin not in connectDomains",
+        "ms": 501,
+        "status": "info",
+        "detail": "TypeError: Failed to fetch (no CSP violation: network error only)"
+      },
+      {
+        "id": "network.preflightAudit",
+        "group": "network",
+        "name": "Server-side audit: which requests triggered an OPTIONS preflight",
+        "ms": 317,
+        "status": "pass",
+        "detail": "11 simple request shapes reached the server with no OPTIONS; 5 shapes were preflighted (and so failed). Origins seen: https://c131526e464ddb63572646a0b270f835.claudemcpcontent.test:4101.",
+        "data": [
+          {
+            "case": "get-complex",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-accept",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-range",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-custom",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-auth",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-ctype-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "post-textplain",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-form",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "post-json",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "put",
+            "expectPreflight": true,
+            "sawOptions": true,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-8k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-15k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "get-40k",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "no"
+          },
+          {
+            "case": "get-cred",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "GET"
+          },
+          {
+            "case": "no-cors-post",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          },
+          {
+            "case": "beacon",
+            "expectPreflight": false,
+            "sawOptions": false,
+            "reachedServer": "POST"
+          }
+        ]
+      },
+      {
+        "id": "host.capabilities",
+        "group": "host",
+        "name": "Host capabilities (ui/initialize)",
+        "ms": 1,
+        "status": "info",
+        "detail": "{\"openLinks\":{},\"downloadFile\":{},\"serverTools\":{},\"serverResources\":{},\"logging\":{},\"sandbox\":{\"permissions\":{\"clipboardWrite\":{}},\"csp\":{\"connectDomains\":[\"https://api.lab.test:3443\",\"wss://api.lab.test:3443\"],\"resourceDomains\":[\"https://api.lab.test:3443\"]}},\"updateModelContext\":{\"text\":{}},\"message\":{\"text\":{}}}",
+        "data": {
+          "caps": {
+            "openLinks": {},
+            "downloadFile": {},
+            "serverTools": {},
+            "serverResources": {},
+            "logging": {},
+            "sandbox": {
+              "permissions": {
+                "clipboardWrite": {}
+              },
+              "csp": {
+                "connectDomains": [
+                  "https://api.lab.test:3443",
+                  "wss://api.lab.test:3443"
+                ],
+                "resourceDomains": [
+                  "https://api.lab.test:3443"
+                ]
+              }
+            },
+            "updateModelContext": {
+              "text": {}
+            },
+            "message": {
+              "text": {}
+            }
+          },
+          "host": {
+            "name": "lab-emulated-host",
+            "version": "0.1.0"
+          }
+        }
+      },
+      {
+        "id": "host.context",
+        "group": "host",
+        "name": "Host context",
+        "ms": 0,
+        "status": "info",
+        "detail": "{\"toolInfo\":{\"tool\":{\"name\":\"lab_probe\",\"title\":\"Run MCP App capability probe\",\"description\":\"Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"wait_seconds\":{\"type\":\"number\",\"minimum\":0,\"maximum\":200},\"label\":{\"type\":\"string\",\"maxLength\":100}},\"$schema\":\"https://json-schema.org/draft/2020-12/",
+        "data": {
+          "toolInfo": {
+            "tool": {
+              "name": "lab_probe",
+              "title": "Run MCP App capability probe",
+              "description": "Render the lab view and run its capability probe (workers, OPFS, WASM/SQLite, eval, nested iframes, code-mode sandbox, CORS simple vs preflighted requests, host bridge methods). Waits up to wait_seconds for the view to report; returns the results if the host renders views while a tool call is still running.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "wait_seconds": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 200
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "$schema": "https://json-schema.org/draft/2020-12/schema"
+              },
+              "_meta": {
+                "ui": {
+                  "resourceUri": "ui://lab/probe.html"
+                },
+                "ui/resourceUri": "ui://lab/probe.html"
+              }
+            }
+          },
+          "theme": "light",
+          "displayMode": "inline",
+          "availableDisplayModes": [
+            "inline",
+            "fullscreen"
+          ],
+          "locale": "en-US",
+          "platform": "web"
+        }
+      },
+      {
+        "id": "host.renderTiming",
+        "group": "host",
+        "name": "View is live while the tool call is still running",
+        "ms": 0,
+        "status": "pass",
+        "detail": "tool-input arrived and no tool-result yet: the server can wait for the view (rendezvous) and return its output as the tool result"
+      },
+      {
+        "id": "host.callServerTool",
+        "group": "host",
+        "name": "tools/call to own server (no CORS involved)",
+        "ms": 25,
+        "status": "pass",
+        "detail": "todo_list OK in 24ms (0 todos)"
+      },
+      {
+        "id": "host.listResources",
+        "group": "host",
+        "name": "resources/list via host",
+        "ms": 19,
+        "status": "pass",
+        "detail": "4 resources"
+      },
+      {
+        "id": "host.updateModelContext",
+        "group": "host",
+        "name": "ui/update-model-context",
+        "ms": 3,
+        "status": "pass",
+        "detail": "accepted"
+      },
+      {
+        "id": "host.otherMethods",
+        "group": "host",
+        "name": "Other view→host methods advertised",
+        "ms": 1,
+        "status": "info",
+        "detail": "message=yes, openLinks=yes, downloadFile=yes, logging=yes, sampling=no, serverTools=yes (ui/message not auto-sent: in claude.ai it posts into the chat)"
+      },
+      {
+        "id": "host.viewTools",
+        "group": "host",
+        "name": "Host listed the view's own tools (app tools)",
+        "ms": 1,
+        "status": "info",
+        "detail": "not (yet) listed by the host"
+      }
+    ]
+  }
+}

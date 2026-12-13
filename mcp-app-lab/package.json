@@ -1,0 +1,46 @@
+{
+  "name": "mcp-app-lab",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "build:worker": "vite build -c vite.worker.config.ts",
+    "build:app": "vite build",
+    "build:host": "vite build -c vite.host.config.ts",
+    "build": "npm run build:worker && npm run build:app && npm run build:host",
+    "typecheck": "tsc -p tsconfig.json",
+    "server": "tsx server/index.ts",
+    "host": "tsx host/server.ts",
+    "certs": "bash scripts/make-certs.sh",
+    "test": "npm run build && tsx tests/run-matrix.ts",
+    "emulator": "npm run build && tsx scripts/emulator.ts",
+    "start": "npm run build && tsx server/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/core": "^2.5.0",
+    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright": "1.63.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
