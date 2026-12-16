@@ -575,7 +575,7 @@ export class SceneController {
   ): void {
     const epsilon = this.getOutlineEpsilon(part);
     mesh.enableEdgesRendering(epsilon);
-    mesh.edgesWidth = selected ? 7.0 : 4.2;
+    mesh.edgesWidth = selected ? 8.2 : 5.4;
     mesh.edgesColor = selected
       ? INK_OUTLINE_SELECTED.clone()
       : INK_OUTLINE_DEFAULT.clone();

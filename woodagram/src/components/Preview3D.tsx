@@ -35,7 +35,10 @@ const PREVIEW3D_STYLES = `
   z-index: 30;
 }
 :where(.preview3d-expanded) {
-  inset: 12px;
+  top: 34px;
+  left: 42px;
+  right: 12px;
+  bottom: 12px;
   width: auto;
   height: auto;
   min-width: 300px;

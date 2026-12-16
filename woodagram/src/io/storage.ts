@@ -10,7 +10,7 @@ import {
   type WoodagramProject,
 } from '../types/project';
 
-export const STORAGE_KEY = 'woodagram.project.v1';
+export const STORAGE_KEY = 'woodagram.project.v2';
 
 const VALID_UNITS = new Set<DisplayUnit>(['mm', 'cm', 'in']);
 const VALID_SHAPES = new Set<PartShape>(['box', 'polygon', 'cylinder']);
