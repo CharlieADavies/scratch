@@ -20,8 +20,8 @@ function padTo4Bytes(byteLength: number): number {
 /**
  * Self-contained binary glTF 2.0 (.glb) serializer for WoodPart assemblies.
  * Converts left-handed millimeter coordinates (X right, Y up, Z front->back)
- * into standard right-handed glTF 2.0 meter coordinates (1 unit = 1 m, +Y up)
- * with embedded 512x512 procedural woodgrain & streaky paint PNG textures.
+ * into standard right-handed glTF 2.0 meter coordinates (1 unit = 1 m, +Y up),
+ * preserving watertight extruded holes/tunnels and embedded 512x512 cartoon textures.
  */
 export async function buildPartsGlbBlob(parts: WoodPart[]): Promise<Blob> {
   const visibleParts = parts.filter((p) => p.visible !== false);

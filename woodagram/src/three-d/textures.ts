@@ -7,12 +7,12 @@ const sceneTextureCache = new WeakMap<Scene, Map<TextureId, DynamicTexture>>();
 const registeredSceneCleanup = new WeakSet<Scene>();
 
 const TEXTURE_SEEDS: Record<TextureId, number> = {
-  'light-wood': 0x1a73e8,
-  'medium-wood': 0x8b572a,
-  'dark-wood': 0x462a1a,
-  'streaky-white': 0xf3f1ec,
-  'streaky-grey': 0x747a82,
-  'streaky-black': 0x373b40,
+  'light-wood': 0x2b7de9,
+  'medium-wood': 0x9c5a25,
+  'dark-wood': 0x4a2816,
+  'streaky-white': 0xf5f2eb,
+  'streaky-grey': 0x6f7885,
+  'streaky-black': 0x2c3036,
 };
 
 function createRng(seed: number): () => number {
@@ -25,6 +25,13 @@ function createRng(seed: number): () => number {
   };
 }
 
+interface WoodKnot {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+}
+
 interface WoodPalette {
   base: string;
   warmWash: string;
@@ -33,50 +40,63 @@ interface WoodPalette {
   bandDark: string;
   cathedral: string;
   pore: string;
+  knotRing: string;
+  knotCore: string;
   fleck?: string;
   cathedralCount: number;
-  fiberCount: number;
+  ribbonCount: number;
   poreCount: number;
+  knotCount: number;
 }
 
 const WOOD_PALETTES: Record<'light-wood' | 'medium-wood' | 'dark-wood', WoodPalette> = {
   'light-wood': {
-    base: '#EAD3AC',
-    warmWash: '#F1DFBE',
-    bandLight: '#F5E6CA',
-    bandMid: '#DFC091',
-    bandDark: '#CFA974',
-    cathedral: '#C9A16B',
-    pore: '#B88E58',
-    cathedralCount: 5,
-    fiberCount: 68,
-    poreCount: 110,
+    base: '#EED6AC',
+    warmWash: '#FBF0D9',
+    bandLight: '#FFF6E3',
+    bandMid: '#D4A56A',
+    bandDark: '#AD783B',
+    cathedral: '#9B682E',
+    pore: '#885823',
+    knotRing: '#9E6A30',
+    knotCore: '#6E4519',
+    fleck: '#FFF7E6',
+    cathedralCount: 4,
+    ribbonCount: 34,
+    poreCount: 72,
+    knotCount: 2,
   },
   'medium-wood': {
-    base: '#C9935B',
-    warmWash: '#D5A26B',
-    bandLight: '#DBA973',
-    bandMid: '#A76F3B',
-    bandDark: '#8B572A',
-    cathedral: '#8B572A',
-    pore: '#73451E',
-    fleck: '#DFB07C',
-    cathedralCount: 6,
-    fiberCount: 82,
-    poreCount: 150,
+    base: '#CE904E',
+    warmWash: '#E6B274',
+    bandLight: '#F0C38B',
+    bandMid: '#9E5E26',
+    bandDark: '#733E12',
+    cathedral: '#66350E',
+    pore: '#522909',
+    knotRing: '#63330D',
+    knotCore: '#3F1E06',
+    fleck: '#F4CC98',
+    cathedralCount: 5,
+    ribbonCount: 38,
+    poreCount: 88,
+    knotCount: 2,
   },
   'dark-wood': {
-    base: '#6F4932',
-    warmWash: '#7B533A',
-    bandLight: '#84593E',
-    bandMid: '#593723',
-    bandDark: '#462A1A',
-    cathedral: '#462A1A',
-    pore: '#331D11',
-    fleck: '#8B6044',
-    cathedralCount: 6,
-    fiberCount: 78,
-    poreCount: 135,
+    base: '#6D432B',
+    warmWash: '#8A593B',
+    bandLight: '#A46E4B',
+    bandMid: '#4B2B19',
+    bandDark: '#2E180B',
+    cathedral: '#261308',
+    pore: '#1C0D05',
+    knotRing: '#331A0C',
+    knotCore: '#1B0C04',
+    fleck: '#A97450',
+    cathedralCount: 5,
+    ribbonCount: 36,
+    poreCount: 80,
+    knotCount: 2,
   },
 };
 
@@ -84,7 +104,7 @@ interface MonochromePalette {
   base: string;
   washA: string;
   washB: string;
-  streaks: [string, string, string];
+  streaks: [string, string, string, string];
   fineTick: string;
 }
 
@@ -93,31 +113,36 @@ const MONOCHROME_PALETTES: Record<
   MonochromePalette
 > = {
   'streaky-white': {
-    base: '#F3F1EC',
-    washA: '#FAF9F6',
-    washB: '#E7E3DA',
-    streaks: ['#FFFFFF', '#DDD8CE', '#C9C3B8'],
-    fineTick: '#BFB8AC',
+    base: '#F4F1EA',
+    washA: '#FFFFFF',
+    washB: '#DDD6C8',
+    streaks: ['#FFFFFF', '#CFC7B7', '#B3AA99', '#FAF8F4'],
+    fineTick: '#968D7D',
   },
   'streaky-grey': {
-    base: '#9FA4AA',
-    washA: '#AEB3B9',
-    washB: '#8E949B',
-    streaks: ['#BEC3C8', '#898F97', '#747A82'],
-    fineTick: '#686E76',
+    base: '#99A1AB',
+    washA: '#BDC4CE',
+    washB: '#7A828E',
+    streaks: ['#D7DDE5', '#6A727E', '#545C67', '#C4CBD4'],
+    fineTick: '#434A54',
   },
   'streaky-black': {
-    base: '#373B40',
-    washA: '#41464C',
-    washB: '#2E3236',
-    streaks: ['#525860', '#454A51', '#23262A'],
-    fineTick: '#5C636C',
+    base: '#2D3137',
+    washA: '#454B54',
+    washB: '#1D2024',
+    streaks: ['#6B7482', '#525964', '#15171A', '#7A8494'],
+    fineTick: '#838D9E',
   },
 };
 
+function torusDelta(a: number, b: number, size: number): number {
+  const raw = (((a - b) % size) + size) % size;
+  return raw > size * 0.5 ? raw - size : raw;
+}
+
 /**
- * Draws a horizontally periodic wavy grain ribbon along X (grain direction = U),
- * duplicated at y +/- size so vertical tiling is also seamless.
+ * Draws a horizontally & vertically tile-seamless wavy cartoon grain ribbon along X,
+ * smoothly parting around any wood knots `(kx, ky)` on the torus.
  */
 function strokePeriodicWave(
   ctx: CanvasRenderingContext2D,
@@ -128,23 +153,44 @@ function strokePeriodicWave(
   phase1: number,
   amp2: number,
   freq2: number,
-  phase2: number
+  phase2: number,
+  knots: WoodKnot[] = []
 ): void {
-  const steps = 48;
+  const steps = 64;
   const offsets = [-size, 0, size];
+
   for (const yOff of offsets) {
-    if (yCenter + yOff < -60 || yCenter + yOff > size + 60) {
+    if (yCenter + yOff < -80 || yCenter + yOff > size + 80) {
       continue;
     }
     ctx.beginPath();
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const x = t * size;
-      const y =
+      let yWave =
         yCenter +
-        yOff +
         Math.sin(t * Math.PI * 2 * freq1 + phase1) * amp1 +
         Math.sin(t * Math.PI * 2 * freq2 + phase2) * amp2;
+
+      for (const knot of knots) {
+        const dx = torusDelta(x, knot.cx, size);
+        const dy = torusDelta(yWave, knot.cy, size);
+        const sigmaX = knot.rx * 1.65;
+        const sigmaY = knot.ry * 2.35;
+        const falloff = Math.exp(
+          -(dx * dx) / (2 * sigmaX * sigmaX) -
+            (dy * dy) / (2 * sigmaY * sigmaY)
+        );
+        if (falloff > 0.004) {
+          const dir = dy >= 0 ? 1 : -1;
+          const pushMag =
+            (knot.ry * 1.15 * Math.abs(dy)) / (Math.abs(dy) + knot.ry * 0.45) +
+            knot.ry * 0.45;
+          yWave += dir * pushMag * falloff;
+        }
+      }
+
+      const y = yWave + yOff;
       if (i === 0) {
         ctx.moveTo(x, y);
       } else {
@@ -155,51 +201,137 @@ function strokePeriodicWave(
   }
 }
 
+function paintCartoonKnot(
+  ctx: CanvasRenderingContext2D,
+  palette: WoodPalette,
+  knot: WoodKnot,
+  tilt: number,
+  size: number
+): void {
+  for (const dx of [-size, 0, size]) {
+    for (const dy of [-size, 0, size]) {
+      const cx = knot.cx + dx;
+      const cy = knot.cy + dy;
+      const boundR = Math.max(knot.rx, knot.ry) * 1.5;
+      if (
+        cx + boundR < 0 ||
+        cx - boundR > size ||
+        cy + boundR < 0 ||
+        cy - boundR > size
+      ) {
+        continue;
+      }
+
+      // Soft warm outer wood halo
+      ctx.fillStyle = palette.bandLight;
+      ctx.globalAlpha = 0.42;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, knot.rx * 1.28, knot.ry * 1.28, tilt, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Concentric stylized cartoon growth rings
+      const ringScales = [1.14, 0.92, 0.7];
+      for (let r = 0; r < ringScales.length; r++) {
+        const sc = ringScales[r];
+        ctx.strokeStyle = r % 2 === 0 ? palette.knotRing : palette.bandMid;
+        ctx.globalAlpha = 0.68 + r * 0.08;
+        ctx.lineWidth = 2.4 + (2 - r) * 0.6;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, knot.rx * sc, knot.ry * sc, tilt, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Solid dark heartwood knot core
+      ctx.fillStyle = palette.knotCore;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, knot.rx * 0.48, knot.ry * 0.46, tilt, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny crisp cartoon highlight crescent inside knot
+      ctx.strokeStyle = palette.bandLight;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(
+        cx - knot.rx * 0.08,
+        cy - knot.ry * 0.08,
+        knot.rx * 0.25,
+        knot.ry * 0.22,
+        tilt,
+        Math.PI * 0.9,
+        Math.PI * 1.85
+      );
+      ctx.stroke();
+    }
+  }
+}
+
 function paintWoodGrain(
   ctx: CanvasRenderingContext2D,
   palette: WoodPalette,
   rng: () => number,
   size: number
 ): void {
-  // 1. Base wood plank fill
+  // 1. Rich warm cartoon base plank fill
   ctx.fillStyle = palette.base;
   ctx.fillRect(0, 0, size, size);
-
-  // 2. Soft periodic plank tone bands across width (Y) so grain has warm depth
   ctx.lineCap = 'round';
-  for (let i = 0; i < 16; i++) {
-    const y = (i / 16) * size + (rng() - 0.5) * 18;
+  ctx.lineJoin = 'round';
+
+  // Generate 1-2 well-spaced stylized cartoon wood knots per 512x512 tile
+  const knots: { knot: WoodKnot; tilt: number }[] = [];
+  for (let k = 0; k < palette.knotCount; k++) {
+    const cx = ((k + 0.28 + rng() * 0.44) / palette.knotCount) * size;
+    const cy = ((k * 0.53 + 0.22 + rng() * 0.32) % 1) * size;
+    const rx = (22 + rng() * 12) * (size / 512);
+    const ry = (11 + rng() * 6) * (size / 512);
+    const tilt = (rng() - 0.5) * 0.24;
+    knots.push({ knot: { cx, cy, rx, ry }, tilt });
+  }
+  const knotList = knots.map((k) => k.knot);
+
+  // 2. Broad graphic cartoon plank tone bands across Y
+  const washBands = 12;
+  for (let i = 0; i < washBands; i++) {
+    const y = (i / washBands) * size + (rng() - 0.5) * 16;
     ctx.strokeStyle = i % 2 === 0 ? palette.warmWash : palette.bandMid;
-    ctx.globalAlpha = i % 2 === 0 ? 0.34 : 0.16;
-    ctx.lineWidth = 14 + rng() * 20;
+    ctx.globalAlpha = i % 2 === 0 ? 0.58 : 0.34;
+    ctx.lineWidth = (20 + rng() * 24) * (size / 512);
     strokePeriodicWave(
       ctx,
       size,
       y,
-      4 + rng() * 7,
+      5 + rng() * 8,
       1,
       rng() * Math.PI * 2,
       2 + rng() * 4,
       2,
-      rng() * Math.PI * 2
+      rng() * Math.PI * 2,
+      knotList
     );
   }
 
-  // 3. Subtle cathedral heartwood loops (drawn with x-wrap and y-wrap for seamless tiling)
+  // 3. Bold stylized cathedral heartwood arches (tile-wrapped in X and Y)
   for (let c = 0; c < palette.cathedralCount; c++) {
     const cx = rng() * size;
     const cy = rng() * size;
-    const rxBase = 95 + rng() * 115;
-    const ryBase = 22 + rng() * 26;
-    const rings = 3 + Math.floor(rng() * 3);
+    const rxBase = (115 + rng() * 125) * (size / 512);
+    const ryBase = (26 + rng() * 28) * (size / 512);
+    const rings = 3 + Math.floor(rng() * 2);
 
     for (let r = 1; r <= rings; r++) {
       const scale = r / rings;
       const rx = rxBase * (0.35 + 0.65 * scale);
-      const ry = ryBase * (0.3 + 0.7 * scale);
-      ctx.strokeStyle = r % 2 === 0 ? palette.cathedral : palette.bandMid;
-      ctx.globalAlpha = 0.14 + (1 - scale) * 0.1;
-      ctx.lineWidth = 1.6 + (1 - scale) * 1.4;
+      const ry = ryBase * (0.32 + 0.68 * scale);
+      ctx.strokeStyle =
+        r % 3 === 0
+          ? palette.bandLight
+          : r % 2 === 0
+            ? palette.cathedral
+            : palette.bandMid;
+      ctx.globalAlpha = r % 3 === 0 ? 0.38 : 0.42 + (1 - scale) * 0.22;
+      ctx.lineWidth = (2.6 + (1 - scale) * 2.4) * (size / 512);
 
       for (const dx of [-size, 0, size]) {
         for (const dy of [-size, 0, size]) {
@@ -219,59 +351,82 @@ function paintWoodGrain(
     }
   }
 
-  // 4. Crisp cartoon-craft wavy wood fibers
-  for (let i = 0; i < palette.fiberCount; i++) {
-    const y = rng() * size;
+  // 4. Bold graphic cartoon woodgrain ribbons flowing around the wood knots
+  for (let i = 0; i < palette.ribbonCount; i++) {
+    const y = ((i + rng() * 0.75) / palette.ribbonCount) * size;
     const pick = rng();
-    ctx.strokeStyle =
-      pick < 0.24 ? palette.bandLight : pick < 0.68 ? palette.bandMid : palette.bandDark;
-    ctx.globalAlpha = pick < 0.24 ? 0.28 : 0.22 + rng() * 0.22;
-    ctx.lineWidth = 1.1 + rng() * 2.6;
+    const isHighlight = pick < 0.24;
+    const isDarkHero = pick > 0.64;
+
+    ctx.strokeStyle = isHighlight
+      ? palette.bandLight
+      : isDarkHero
+        ? palette.bandDark
+        : palette.bandMid;
+    ctx.globalAlpha = isHighlight
+      ? 0.52 + rng() * 0.18
+      : isDarkHero
+        ? 0.62 + rng() * 0.22
+        : 0.48 + rng() * 0.2;
+    ctx.lineWidth =
+      (isDarkHero ? 3.0 + rng() * 3.2 : 2.2 + rng() * 2.8) * (size / 512);
+
     const freq1 = 1 + Math.floor(rng() * 2);
-    const freq2 = 2 + Math.floor(rng() * 3);
+    const freq2 = 2 + Math.floor(rng() * 2);
     strokePeriodicWave(
       ctx,
       size,
       y,
-      2.5 + rng() * 6.5,
+      (3.5 + rng() * 7.5) * (size / 512),
       freq1,
       rng() * Math.PI * 2,
-      1.0 + rng() * 3.0,
+      (1.4 + rng() * 3.4) * (size / 512),
       freq2,
-      rng() * Math.PI * 2
+      rng() * Math.PI * 2,
+      knotList
     );
   }
 
-  // 5. Fine wood pores along the grain (wrapped horizontally)
+  // 5. Paint the warm concentric cartoon wood knots inside their parted grain pockets
+  for (const { knot, tilt } of knots) {
+    paintCartoonKnot(ctx, palette, knot, tilt, size);
+  }
+
+  // 6. Crisp graphic wood pores along the grain (wrapped horizontally)
   for (let i = 0; i < palette.poreCount; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const len = 10 + rng() * 30;
-    const drift = (rng() - 0.5) * 2.2;
+    const len = (16 + rng() * 38) * (size / 512);
+    const drift = (rng() - 0.5) * 2.8 * (size / 512);
     ctx.strokeStyle = palette.pore;
-    ctx.globalAlpha = 0.16 + rng() * 0.22;
-    ctx.lineWidth = 0.8 + rng() * 1.1;
+    ctx.globalAlpha = 0.36 + rng() * 0.28;
+    ctx.lineWidth = (1.6 + rng() * 1.8) * (size / 512);
 
     for (const dx of [-size, 0, size]) {
       if (x + dx + len < 0 || x + dx > size) continue;
       ctx.beginPath();
       ctx.moveTo(x + dx, y);
-      ctx.quadraticCurveTo(x + dx + len * 0.5, y + drift, x + dx + len, y + drift * 0.4);
+      ctx.quadraticCurveTo(
+        x + dx + len * 0.5,
+        y + drift,
+        x + dx + len,
+        y + drift * 0.35
+      );
       ctx.stroke();
     }
   }
 
-  // 6. Optional medullary ray flecks (Warm Oak & subtle Walnut caramel highlights)
+  // 7. Crisp sunlit cartoon medullary ray flecks
   if (palette.fleck) {
-    const fleckCount = 42;
+    const fleckCount = 34;
     for (let i = 0; i < fleckCount; i++) {
       const x = rng() * size;
       const y = rng() * size;
-      const len = 14 + rng() * 26;
-      const tilt = (rng() - 0.5) * 5.5;
+      const len = (18 + rng() * 34) * (size / 512);
+      const tilt = (rng() - 0.5) * 4.5 * (size / 512);
       ctx.strokeStyle = palette.fleck;
-      ctx.globalAlpha = 0.16 + rng() * 0.16;
-      ctx.lineWidth = 1.4 + rng() * 1.8;
+      ctx.globalAlpha = 0.34 + rng() * 0.24;
+      ctx.lineWidth = (2.0 + rng() * 2.2) * (size / 512);
 
       for (const dx of [-size, 0, size]) {
         if (x + dx + len < 0 || x + dx > size) continue;
@@ -292,84 +447,107 @@ function paintStreakyMonochrome(
   rng: () => number,
   size: number
 ): void {
-  // 1. Base chalk / slate / charcoal coat
+  // 1. Gouache / chalk base coat
   ctx.fillStyle = palette.base;
   ctx.fillRect(0, 0, size, size);
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  // 2. Soft brushed mineral under-wash bands
-  for (let i = 0; i < 18; i++) {
-    const y = (i / 18) * size + (rng() - 0.5) * 14;
+  // 2. Bold flat-brush gouache under-wash bands
+  const washCount = 14;
+  for (let i = 0; i < washCount; i++) {
+    const y = (i / washCount) * size + (rng() - 0.5) * 16;
     ctx.strokeStyle = i % 2 === 0 ? palette.washA : palette.washB;
-    ctx.globalAlpha = 0.32;
-    ctx.lineWidth = 14 + rng() * 22;
+    ctx.globalAlpha = 0.66;
+    ctx.lineWidth = (20 + rng() * 26) * (size / 512);
     strokePeriodicWave(
       ctx,
       size,
       y,
-      1.8 + rng() * 3.5,
+      (2.2 + rng() * 4.0) * (size / 512),
       1,
       rng() * Math.PI * 2,
-      0.8 + rng() * 1.8,
+      (1.0 + rng() * 2.2) * (size / 512),
       2,
       rng() * Math.PI * 2
     );
   }
 
-  // 3. Full-width organic dry-brush bristle streaks
-  for (let i = 0; i < 64; i++) {
+  // 3. Full-width expressive dry-brush gouache ribbons
+  for (let i = 0; i < 44; i++) {
     const y = rng() * size;
     const color = palette.streaks[i % palette.streaks.length];
     ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.2 + rng() * 0.26;
-    ctx.lineWidth = 1.2 + rng() * 4.2;
+    ctx.globalAlpha = 0.48 + rng() * 0.34;
+    ctx.lineWidth = (2.2 + rng() * 5.2) * (size / 512);
     strokePeriodicWave(
       ctx,
       size,
       y,
-      1.2 + rng() * 3.0,
+      (1.6 + rng() * 3.6) * (size / 512),
       1 + Math.floor(rng() * 2),
       rng() * Math.PI * 2,
-      0.5 + rng() * 1.6,
+      (0.7 + rng() * 1.8) * (size / 512),
       2 + Math.floor(rng() * 2),
       rng() * Math.PI * 2
     );
   }
 
-  // 4. Feathered craft brush strokes & chalk mineral streaks (horizontally wrapped)
-  for (let i = 0; i < 130; i++) {
+  // 4. Hand-brushed multi-bristle craft gouache & chalk streaks (horizontally wrapped)
+  for (let i = 0; i < 96; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const len = 38 + rng() * 130;
-    const drift = (rng() - 0.5) * 3.2;
+    const len = (56 + rng() * 155) * (size / 512);
+    const drift = (rng() - 0.5) * 4.2 * (size / 512);
     const color = palette.streaks[Math.floor(rng() * palette.streaks.length)];
+    const mainWidth = (2.2 + rng() * 4.6) * (size / 512);
+    const companionOffset = (mainWidth * 0.85 + 1.8) * (rng() < 0.5 ? 1 : -1);
+
     ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.18 + rng() * 0.28;
-    ctx.lineWidth = 1.0 + rng() * 3.2;
+    ctx.globalAlpha = 0.5 + rng() * 0.34;
 
     for (const dx of [-size, 0, size]) {
       if (x + dx + len < 0 || x + dx > size) continue;
+
+      ctx.lineWidth = mainWidth;
       ctx.beginPath();
       ctx.moveTo(x + dx, y);
-      ctx.quadraticCurveTo(x + dx + len * 0.5, y + drift, x + dx + len, y + drift * 0.3);
+      ctx.quadraticCurveTo(
+        x + dx + len * 0.5,
+        y + drift,
+        x + dx + len,
+        y + drift * 0.35
+      );
+      ctx.stroke();
+
+      // Parallel split-bristle companion streak for authentic hand-brushed craft feel
+      ctx.lineWidth = Math.max(1.1, mainWidth * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(x + dx + len * 0.08, y + companionOffset);
+      ctx.quadraticCurveTo(
+        x + dx + len * 0.52,
+        y + companionOffset + drift * 0.9,
+        x + dx + len * 0.92,
+        y + companionOffset + drift * 0.3
+      );
       ctx.stroke();
     }
   }
 
-  // 5. Fine tactile bristle ticks
-  for (let i = 0; i < 85; i++) {
+  // 5. Crisp tactile chalk / bristle ticks
+  for (let i = 0; i < 72; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const len = 10 + rng() * 28;
+    const len = (14 + rng() * 34) * (size / 512);
     ctx.strokeStyle = palette.fineTick;
-    ctx.globalAlpha = 0.15 + rng() * 0.18;
-    ctx.lineWidth = 0.8 + rng() * 1.0;
+    ctx.globalAlpha = 0.42 + rng() * 0.3;
+    ctx.lineWidth = (1.5 + rng() * 1.6) * (size / 512);
 
     for (const dx of [-size, 0, size]) {
       if (x + dx + len < 0 || x + dx > size) continue;
       ctx.beginPath();
       ctx.moveTo(x + dx, y);
-      ctx.lineTo(x + dx + len, y + (rng() - 0.5) * 1.2);
+      ctx.lineTo(x + dx + len, y + (rng() - 0.5) * 1.8);
       ctx.stroke();
     }
   }
@@ -378,7 +556,7 @@ function paintStreakyMonochrome(
 }
 
 /**
- * Paints the procedural 512x512 wood or streaky craft texture onto any 2D canvas context.
+ * Paints the procedural 512x512 stylized cartoon wood or gouache craft texture onto any 2D canvas context.
  */
 export function paintProceduralTextureCanvas(
   ctx: CanvasRenderingContext2D,
@@ -518,4 +696,3 @@ export async function renderProceduralTexturePngBytes(
   }
   return null;
 }
-

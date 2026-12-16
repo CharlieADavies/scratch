@@ -2,14 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Preview3DHandle } from './types/handles';
 import { useProjectStore } from './state/useProjectStore';
 import { TopToolbar } from './components/TopToolbar';
-import { PlaneSwitcherBar } from './components/PlaneSwitcherBar';
-import { LeftPalette } from './components/LeftPalette';
+import { ToolDock } from './components/ToolDock';
 import { Canvas2D } from './components/canvas/Canvas2D';
 import { Preview3D } from './components/Preview3D';
 import { RightInspector } from './components/RightInspector';
 import { StageTabsBar } from './components/StageTabsBar';
 import { ExportModal } from './components/ExportModal';
-import { QuickGuideModal } from './components/QuickGuideModal';
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -28,7 +26,6 @@ export default function App() {
 
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [guideModalOpen, setGuideModalOpen] = useState(false);
 
   const ghostParts = useMemo(() => {
     if (!store.ghostPreviousStage || !store.previousStage) return undefined;
@@ -59,7 +56,7 @@ export default function App() {
         return;
       }
 
-      if (exportModalOpen || guideModalOpen) return;
+      if (exportModalOpen) return;
       if (isEditableElement(evt.target)) return;
 
       const key = evt.key.toLowerCase();
@@ -150,31 +147,32 @@ export default function App() {
           store.setActiveTool('draw-box');
         } else if (key === 'k') {
           store.setActiveTool('split-saw');
-        } else if (key === '?') {
-          setGuideModalOpen(true);
+        } else if (key === 'c') {
+          store.setActiveTool('cut-rect');
+        } else if (key === 'h') {
+          store.setActiveTool('cut-hole');
         }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exportModalOpen, guideModalOpen, previewExpanded, store]);
+  }, [exportModalOpen, previewExpanded, store]);
+
+  const fitKey = `${store.project.title}::${store.activeStage.id}`;
 
   return (
     <div className="woodagram-app" id="woodagram-app">
       <TopToolbar
         store={store}
         onOpenExport={() => setExportModalOpen(true)}
-        onOpenGuide={() => setGuideModalOpen(true)}
       />
 
       <div className="app-workspace">
-        <LeftPalette store={store} />
-
         <main className="workspace-center" aria-label="2D and 3D Craft Workspace">
-          <PlaneSwitcherBar store={store} />
-
           <div className="canvas-viewport-container" id="canvas-viewport-container">
+            <ToolDock store={store} />
+
             <Canvas2D
               parts={store.activeStage.parts}
               ghostParts={ghostParts}
@@ -186,13 +184,14 @@ export default function App() {
               defaultTexture={store.project.defaultTexture}
               selectedIds={store.selectedIds}
               sawKerfMm={store.sawKerfMm}
-              fitKey={`${store.project.title}::${store.activeStage.id}`}
+              fitKey={fitKey}
               onSelectIds={store.setSelectedIds}
               onAddPart={store.addPart}
               onUpdateParts={store.updateParts}
               onReplacePartWithParts={(targetId, replacements) =>
                 store.replacePartWithParts(targetId, replacements)
               }
+              onBatchReplaceParts={(batch) => store.batchReplaceParts(batch)}
               onToolChange={store.setActiveTool}
             />
 
@@ -203,7 +202,7 @@ export default function App() {
               selectedIds={store.selectedIds}
               activePlane={store.activePlane}
               expanded={previewExpanded}
-              fitKey={`${store.project.title}::${store.activeStage.id}`}
+              fitKey={fitKey}
               onToggleExpand={() => setPreviewExpanded((prev) => !prev)}
               onSelectPart={handleSelectFrom3D}
             />
@@ -223,11 +222,6 @@ export default function App() {
         activePlane={store.activePlane}
         preview3DRef={preview3DRef}
         onImportProject={store.loadProject}
-      />
-
-      <QuickGuideModal
-        isOpen={guideModalOpen}
-        onClose={() => setGuideModalOpen(false)}
       />
     </div>
   );

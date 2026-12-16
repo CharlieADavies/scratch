@@ -2,10 +2,12 @@ import { Mesh, Scene, VertexData } from '@babylonjs/core';
 import earcut from 'earcut';
 import type { PlaneId, Point2D, WoodPart } from '../types/project';
 
-/** Millimeters per full 512x512 woodgrain texture repeat */
-const GRAIN_TILE_MM = 320;
+/** Millimeters per full 512x512 stylized cartoon woodgrain texture repeat */
+const GRAIN_TILE_MM = 280;
 /** Segments for smooth dowel / cylinder ellipse profiles (divisible by 4 so cardinal bounds are exact) */
 const CYLINDER_SEGMENTS = 48;
+/** Cosine of 25°: adjacent wall facets turning < 25° shade smoothly without vertical ink stripes */
+export const SMOOTH_CURVE_COS_THRESHOLD = Math.cos((25 * Math.PI) / 180);
 
 interface Vec3 {
   x: number;
@@ -131,11 +133,18 @@ function getFaceUvAxes(
   return { tU: { x: 1, y: 0, z: 0 }, tV: { x: 0, y: 1, z: 0 } };
 }
 
-function cleanAndEnsureCcwProfile(
+/**
+ * Cleans duplicate consecutive vertices and enforces target winding in (u, v) physical mm space:
+ * - `'ccw'` (`signedArea > 0`) for outer solid rings
+ * - `'cw'`  (`signedArea < 0`) for interior cutout hole rings
+ * Returns `null` if the ring is degenerate (< 3 distinct points or near-zero area).
+ */
+function cleanRing(
   rawPoints: Point2D[],
   uExt: number,
-  vExt: number
-): Point2D[] {
+  vExt: number,
+  targetWinding: 'ccw' | 'cw'
+): Point2D[] | null {
   const deduped: Point2D[] = [];
   for (const pt of rawPoints) {
     if (!Number.isFinite(pt.u) || !Number.isFinite(pt.v)) continue;
@@ -149,19 +158,21 @@ function cleanAndEnsureCcwProfile(
     deduped.push({ u: pt.u, v: pt.v });
   }
 
-  if (deduped.length >= 2) {
+  while (deduped.length >= 2) {
     const first = deduped[0];
     const last = deduped[deduped.length - 1];
     if (Math.hypot((first.u - last.u) * uExt, (first.v - last.v) * vExt) < 1e-4) {
       deduped.pop();
+    } else {
+      break;
     }
   }
 
   if (deduped.length < 3) {
-    return BOX_PROFILE;
+    return null;
   }
 
-  // Signed area in physical mm coordinates
+  // Signed 2x area in physical mm coordinates
   let area2 = 0;
   for (let i = 0; i < deduped.length; i++) {
     const curr = deduped[i];
@@ -170,20 +181,23 @@ function cleanAndEnsureCcwProfile(
   }
 
   if (Math.abs(area2) < 1e-6) {
-    return BOX_PROFILE;
+    return null;
   }
 
-  if (area2 < 0) {
+  if (targetWinding === 'ccw' && area2 < 0) {
+    deduped.reverse();
+  } else if (targetWinding === 'cw' && area2 > 0) {
     deduped.reverse();
   }
+
   return deduped;
 }
 
-function getNormalizedProfile(
+function getNormalizedProfileAndHoles(
   part: WoodPart,
   uExt: number,
   vExt: number
-): Point2D[] {
+): { outerRing: Point2D[]; holeRings: Point2D[][] } {
   if (part.shape === 'cylinder') {
     const ring: Point2D[] = [];
     for (let i = 0; i < CYLINDER_SEGMENTS; i++) {
@@ -193,20 +207,96 @@ function getNormalizedProfile(
         v: 0.5 + 0.5 * Math.sin(theta),
       });
     }
-    return ring;
+    return { outerRing: ring, holeRings: [] };
   }
 
-  if (part.shape === 'polygon' && Array.isArray(part.points) && part.points.length >= 3) {
-    return cleanAndEnsureCcwProfile(part.points, uExt, vExt);
+  const outerRing =
+    part.shape === 'polygon' &&
+    Array.isArray(part.points) &&
+    part.points.length >= 3
+      ? cleanRing(part.points, uExt, vExt, 'ccw') ?? BOX_PROFILE
+      : BOX_PROFILE;
+
+  const holeRings: Point2D[][] = [];
+  if (Array.isArray(part.holes) && part.holes.length > 0) {
+    for (const rawHole of part.holes) {
+      if (!Array.isArray(rawHole) || rawHole.length < 3) continue;
+      const cleanedHole = cleanRing(rawHole, uExt, vExt, 'cw');
+      if (cleanedHole) {
+        holeRings.push(cleanedHole);
+      }
+    }
   }
 
-  return BOX_PROFILE;
+  return { outerRing, holeRings };
+}
+
+function ringHasSmoothCurvedTurns(
+  ring: Point2D[],
+  uExt: number,
+  vExt: number
+): boolean {
+  if (ring.length < 8) return false;
+  const dirs: { x: number; y: number }[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const dx = (b.u - a.u) * uExt;
+    const dy = (b.v - a.v) * vExt;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-5) {
+      dirs.push({ x: dx / len, y: dy / len });
+    }
+  }
+  if (dirs.length < 8) return false;
+  for (let i = 0; i < dirs.length; i++) {
+    const d0 = dirs[i];
+    const d1 = dirs[(i + 1) % dirs.length];
+    const cosTurn = d0.x * d1.x + d0.y * d1.y;
+    if (cosTurn > SMOOTH_CURVE_COS_THRESHOLD && cosTurn < 0.9999) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * Builds exact world-space `VertexData` for a `WoodPart` such that its 3D bounding box is
- * `[part.x, part.x + part.width] x [part.y, part.y + part.height] x [part.z, part.z + part.depth]`,
- * with outward-facing Babylon left-handed triangle winding and grain-aligned UVs.
+ * Detects whether a `WoodPart` has smooth multi-segment curved walls (such as a drilled circular hole,
+ * rounded slot, arch, or cylinder) so edge rendering outlines crisp 90° rims without vertical facet stripes.
+ */
+export function partHasSmoothCurvedWalls(part: WoodPart): boolean {
+  if (part.shape === 'cylinder') return true;
+  const width = Math.max(0.5, Number.isFinite(part.width) ? part.width : 1);
+  const height = Math.max(0.5, Number.isFinite(part.height) ? part.height : 1);
+  const depth = Math.max(0.5, Number.isFinite(part.depth) ? part.depth : 1);
+  const basis = getPlaneBasis(part.extrudePlane || 'front', width, height, depth);
+
+  if (
+    part.shape === 'polygon' &&
+    Array.isArray(part.points) &&
+    ringHasSmoothCurvedTurns(part.points, basis.uExt, basis.vExt)
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(part.holes)) {
+    for (const hole of part.holes) {
+      if (
+        Array.isArray(hole) &&
+        ringHasSmoothCurvedTurns(hole, basis.uExt, basis.vExt)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Builds exact world-space watertight `VertexData` for a `WoodPart` (including interior extruded holes)
+ * such that its 3D bounding box is `[part.x, part.x + part.width] x [part.y, part.y + part.height] x [part.z, part.z + part.depth]`,
+ * with outward-facing Babylon left-handed triangle winding (inward-facing inside hole tunnels) and grain-aligned UVs.
  */
 export function buildWoodPartVertexData(part: WoodPart): VertexData {
   const x0 = Number.isFinite(part.x) ? part.x : 0;
@@ -218,8 +308,11 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
   const plane: PlaneId = part.extrudePlane || 'front';
 
   const basis = getPlaneBasis(plane, width, height, depth);
-  const profile = getNormalizedProfile(part, basis.uExt, basis.vExt);
-  const nPts = profile.length;
+  const { outerRing, holeRings } = getNormalizedProfileAndHoles(
+    part,
+    basis.uExt,
+    basis.vExt
+  );
   const { uOff, vOff } = hashPartUvOffset(part.id || 'part');
 
   const toWorld = (uNorm: number, vNorm: number, wNorm: number): Vec3 => {
@@ -247,7 +340,7 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
   };
 
   /**
-   * Emits a triangle whose Babylon left-handed front-face normal `(p2 - p0) x (p1 - p0)`
+   * Emits a non-degenerate triangle whose Babylon left-handed front-face normal `(p2 - p0) x (p1 - p0)`
    * is guaranteed to align with `expectedOutwardNormal`.
    */
   const pushOrientedTriangle = (
@@ -277,6 +370,10 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
     const cy = az * bx - ax * bz;
     const cz = ax * by - ay * bx;
 
+    if (cx * cx + cy * cy + cz * cz < 1e-14) {
+      return;
+    }
+
     const alignment =
       cx * expectedOutwardNormal.x +
       cy * expectedOutwardNormal.y +
@@ -289,19 +386,37 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
     }
   };
 
-  // Triangulate 2D profile in physical mm space via earcut
+  // Assemble outer ring + optional hole rings for 2D earcut triangulation in physical mm space
+  const allCapPoints: Point2D[] = [];
   const flat2D: number[] = [];
-  for (const pt of profile) {
+  const holeIndices: number[] = [];
+
+  for (const pt of outerRing) {
+    allCapPoints.push(pt);
     flat2D.push(pt.u * basis.uExt, pt.v * basis.vExt);
   }
-  const capTriangles = earcut(flat2D, undefined, 2);
+
+  for (const hole of holeRings) {
+    holeIndices.push(allCapPoints.length);
+    for (const pt of hole) {
+      allCapPoints.push(pt);
+      flat2D.push(pt.u * basis.uExt, pt.v * basis.vExt);
+    }
+  }
+
+  const capTriangles = earcut(
+    flat2D,
+    holeIndices.length > 0 ? holeIndices : undefined,
+    2
+  );
+  const totalCapPts = allCapPoints.length;
 
   // 1. Start Cap (w = 0, outward normal = -eW)
   const negW: Vec3 = { x: -basis.eW.x, y: -basis.eW.y, z: -basis.eW.z };
   const negWUv = getFaceUvAxes(negW, width, height, depth);
   const startCapBase = positions.length / 3;
-  for (let i = 0; i < nPts; i++) {
-    const wp = toWorld(profile[i].u, profile[i].v, 0);
+  for (let i = 0; i < totalCapPts; i++) {
+    const wp = toWorld(allCapPoints[i].u, allCapPoints[i].v, 0);
     pushVertex(
       wp,
       negW,
@@ -322,8 +437,8 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
   const posW: Vec3 = { x: basis.eW.x, y: basis.eW.y, z: basis.eW.z };
   const posWUv = getFaceUvAxes(posW, width, height, depth);
   const endCapBase = positions.length / 3;
-  for (let i = 0; i < nPts; i++) {
-    const wp = toWorld(profile[i].u, profile[i].v, 1);
+  for (let i = 0; i < totalCapPts; i++) {
+    const wp = toWorld(allCapPoints[i].u, allCapPoints[i].v, 1);
     pushVertex(
       wp,
       posW,
@@ -340,16 +455,16 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
     );
   }
 
-  // 3. Extruded Side Walls
+  // 3. Extruded Side Walls (outer perimeter + every interior hole tunnel)
   if (part.shape === 'cylinder') {
-    // Smooth radial normals & seamless wrap-around UVs along the cylinder barrel
+    const nPts = outerRing.length;
     const wAlignsWithBarrel =
       basis.wExt >= basis.uExt && basis.wExt >= basis.vExt;
     let arcMm = 0;
     const arcCoords: number[] = [0];
     for (let i = 0; i < nPts; i++) {
-      const a = profile[i];
-      const b = profile[(i + 1) % nPts];
+      const a = outerRing[i];
+      const b = outerRing[(i + 1) % nPts];
       arcMm += Math.hypot(
         (b.u - a.u) * basis.uExt,
         (b.v - a.v) * basis.vExt
@@ -360,7 +475,6 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
     const radialNormals: Vec3[] = [];
     for (let i = 0; i < nPts; i++) {
       const theta = (i / nPts) * Math.PI * 2;
-      // Outward normal of ellipse (0.5*uExt*cos t, 0.5*vExt*sin t) is proportional to (cos(t)/uExt, sin(t)/vExt)
       const nu = Math.cos(theta) / basis.uExt;
       const nv = Math.sin(theta) / basis.vExt;
       radialNormals.push(
@@ -374,10 +488,10 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
 
     for (let i = 0; i < nPts; i++) {
       const next = (i + 1) % nPts;
-      const pA0 = toWorld(profile[i].u, profile[i].v, 0);
-      const pB0 = toWorld(profile[next].u, profile[next].v, 0);
-      const pB1 = toWorld(profile[next].u, profile[next].v, 1);
-      const pA1 = toWorld(profile[i].u, profile[i].v, 1);
+      const pA0 = toWorld(outerRing[i].u, outerRing[i].v, 0);
+      const pB0 = toWorld(outerRing[next].u, outerRing[next].v, 0);
+      const pB1 = toWorld(outerRing[next].u, outerRing[next].v, 1);
+      const pA1 = toWorld(outerRing[i].u, outerRing[i].v, 1);
 
       const nA = radialNormals[i];
       const nB = radialNormals[next];
@@ -421,58 +535,104 @@ export function buildWoodPartVertexData(part: WoodPart): VertexData {
       pushOrientedTriangle(v0, v2, v3, faceOutward);
     }
   } else {
-    // Crisp flat-shaded planar faces for 'box' and 'polygon'
-    for (let i = 0; i < nPts; i++) {
-      const next = (i + 1) % nPts;
-      const a = profile[i];
-      const b = profile[next];
-      const duMm = (b.u - a.u) * basis.uExt;
-      const dvMm = (b.v - a.v) * basis.vExt;
-      const edgeLen = Math.hypot(duMm, dvMm);
-      if (edgeLen < 1e-6) continue;
+    /**
+     * Emits side-wall quads around a closed ring.
+     * - For a CCW outer ring, right-hand normal `(+dv, -du)` points outward from the part perimeter.
+     * - For a CW hole ring, right-hand normal `(+dv, -du)` points inward into the hole tunnel cavity!
+     * Smoothly blends normals across gentle curved facets (< 25°, e.g. drilled circular holes) while
+     * keeping crisp flat normals on sharp corners (>= 25°, e.g. boxes, wedges, mortise slots).
+     */
+    const emitRingSideWalls = (ring: Point2D[]): void => {
+      interface RingSegment {
+        a: Point2D;
+        b: Point2D;
+        normal: Vec3;
+      }
+      const segments: RingSegment[] = [];
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i];
+        const b = ring[(i + 1) % ring.length];
+        const duMm = (b.u - a.u) * basis.uExt;
+        const dvMm = (b.v - a.v) * basis.vExt;
+        const edgeLen = Math.hypot(duMm, dvMm);
+        if (edgeLen < 1e-6) continue;
 
-      // In CCW 2D (u right, v up), outward 2D normal is (+dv, -du) / edgeLen
-      const nu = dvMm / edgeLen;
-      const nv = -duMm / edgeLen;
-      const sideNormal = normalizeVec3(
-        basis.eU.x * nu + basis.eV.x * nv,
-        basis.eU.y * nu + basis.eV.y * nv,
-        basis.eU.z * nu + basis.eV.z * nv
-      );
-      const sideUv = getFaceUvAxes(sideNormal, width, height, depth);
+        const nu = dvMm / edgeLen;
+        const nv = -duMm / edgeLen;
+        const normal = normalizeVec3(
+          basis.eU.x * nu + basis.eV.x * nv,
+          basis.eU.y * nu + basis.eV.y * nv,
+          basis.eU.z * nu + basis.eV.z * nv
+        );
+        segments.push({ a, b, normal });
+      }
 
-      const pA0 = toWorld(a.u, a.v, 0);
-      const pB0 = toWorld(b.u, b.v, 0);
-      const pB1 = toWorld(b.u, b.v, 1);
-      const pA1 = toWorld(a.u, a.v, 1);
+      const segCount = segments.length;
+      if (segCount === 0) return;
 
-      const v0 = pushVertex(
-        pA0,
-        sideNormal,
-        dot3(pA0, sideUv.tU) / GRAIN_TILE_MM + uOff,
-        dot3(pA0, sideUv.tV) / GRAIN_TILE_MM + vOff
-      );
-      const v1 = pushVertex(
-        pB0,
-        sideNormal,
-        dot3(pB0, sideUv.tU) / GRAIN_TILE_MM + uOff,
-        dot3(pB0, sideUv.tV) / GRAIN_TILE_MM + vOff
-      );
-      const v2 = pushVertex(
-        pB1,
-        sideNormal,
-        dot3(pB1, sideUv.tU) / GRAIN_TILE_MM + uOff,
-        dot3(pB1, sideUv.tV) / GRAIN_TILE_MM + vOff
-      );
-      const v3 = pushVertex(
-        pA1,
-        sideNormal,
-        dot3(pA1, sideUv.tU) / GRAIN_TILE_MM + uOff,
-        dot3(pA1, sideUv.tV) / GRAIN_TILE_MM + vOff
-      );
+      for (let i = 0; i < segCount; i++) {
+        const prevSeg = segments[(i - 1 + segCount) % segCount];
+        const seg = segments[i];
+        const nextSeg = segments[(i + 1) % segCount];
 
-      pushOrientedTriangle(v0, v1, v2, sideNormal);
-      pushOrientedTriangle(v0, v2, v3, sideNormal);
+        const faceNormal = seg.normal;
+        const normA =
+          dot3(prevSeg.normal, faceNormal) > SMOOTH_CURVE_COS_THRESHOLD
+            ? normalizeVec3(
+                prevSeg.normal.x + faceNormal.x,
+                prevSeg.normal.y + faceNormal.y,
+                prevSeg.normal.z + faceNormal.z
+              )
+            : faceNormal;
+        const normB =
+          dot3(faceNormal, nextSeg.normal) > SMOOTH_CURVE_COS_THRESHOLD
+            ? normalizeVec3(
+                faceNormal.x + nextSeg.normal.x,
+                faceNormal.y + nextSeg.normal.y,
+                faceNormal.z + nextSeg.normal.z
+              )
+            : faceNormal;
+
+        const sideUv = getFaceUvAxes(faceNormal, width, height, depth);
+
+        const pA0 = toWorld(seg.a.u, seg.a.v, 0);
+        const pB0 = toWorld(seg.b.u, seg.b.v, 0);
+        const pB1 = toWorld(seg.b.u, seg.b.v, 1);
+        const pA1 = toWorld(seg.a.u, seg.a.v, 1);
+
+        const v0 = pushVertex(
+          pA0,
+          normA,
+          dot3(pA0, sideUv.tU) / GRAIN_TILE_MM + uOff,
+          dot3(pA0, sideUv.tV) / GRAIN_TILE_MM + vOff
+        );
+        const v1 = pushVertex(
+          pB0,
+          normB,
+          dot3(pB0, sideUv.tU) / GRAIN_TILE_MM + uOff,
+          dot3(pB0, sideUv.tV) / GRAIN_TILE_MM + vOff
+        );
+        const v2 = pushVertex(
+          pB1,
+          normB,
+          dot3(pB1, sideUv.tU) / GRAIN_TILE_MM + uOff,
+          dot3(pB1, sideUv.tV) / GRAIN_TILE_MM + vOff
+        );
+        const v3 = pushVertex(
+          pA1,
+          normA,
+          dot3(pA1, sideUv.tU) / GRAIN_TILE_MM + uOff,
+          dot3(pA1, sideUv.tV) / GRAIN_TILE_MM + vOff
+        );
+
+        pushOrientedTriangle(v0, v1, v2, faceNormal);
+        pushOrientedTriangle(v0, v2, v3, faceNormal);
+      }
+    };
+
+    emitRingSideWalls(outerRing);
+    for (const hole of holeRings) {
+      emitRingSideWalls(hole);
     }
   }
 
@@ -500,7 +660,8 @@ export function createWoodPartMesh(
 }
 
 /**
- * Computes a deterministic geometry signature so unchanged meshes aren't rebuilt on re-renders.
+ * Computes a deterministic geometry signature (including `part.points` and `part.holes`)
+ * so punching a hole or carving a notch rebuilds the 3D mesh immediately.
  */
 export function getPartGeometrySignature(part: WoodPart): string {
   const ptsKey =
@@ -509,5 +670,15 @@ export function getPartGeometrySignature(part: WoodPart): string {
           .map((p) => `${p.u.toFixed(5)},${p.v.toFixed(5)}`)
           .join(';')
       : '';
-  return `${part.shape}|${part.extrudePlane}|${part.x}|${part.y}|${part.z}|${part.width}|${part.height}|${part.depth}|${ptsKey}`;
+  const holesKey =
+    Array.isArray(part.holes) && part.holes.length > 0
+      ? part.holes
+          .map((ring) =>
+            Array.isArray(ring)
+              ? ring.map((p) => `${p.u.toFixed(5)},${p.v.toFixed(5)}`).join(';')
+              : ''
+          )
+          .join('||')
+      : '';
+  return `${part.shape}|${part.extrudePlane}|${part.x}|${part.y}|${part.z}|${part.width}|${part.height}|${part.depth}|${ptsKey}|${holesKey}`;
 }
