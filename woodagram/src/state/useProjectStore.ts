@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PartReplacementBatchItem } from '../types/handles';
 import type {
   DisplayUnit,
   EditorTool,
@@ -50,6 +51,9 @@ function clonePartWithNewId(part: WoodPart): WoodPart {
     ...part,
     id: createId('part'),
     points: part.points ? part.points.map((pt) => ({ ...pt })) : undefined,
+    holes: part.holes
+      ? part.holes.map((ring) => ring.map((pt) => ({ ...pt })))
+      : undefined,
   };
 }
 
@@ -57,6 +61,9 @@ function clonePartExact(part: WoodPart): WoodPart {
   return {
     ...part,
     points: part.points ? part.points.map((pt) => ({ ...pt })) : undefined,
+    holes: part.holes
+      ? part.holes.map((ring) => ring.map((pt) => ({ ...pt })))
+      : undefined,
   };
 }
 
@@ -481,6 +488,52 @@ export function useProjectStore() {
     [commitProjectChange]
   );
 
+  const batchReplaceParts = useCallback(
+    (batch: PartReplacementBatchItem[], _actionLabel?: string) => {
+      if (batch.length === 0) return;
+
+      const batchMap = new Map<string, WoodPart[]>();
+      const targetIdSet = new Set<string>();
+      const resultingIds: string[] = [];
+
+      for (const item of batch) {
+        batchMap.set(item.targetId, item.replacements);
+        targetIdSet.add(item.targetId);
+        for (const r of item.replacements) {
+          resultingIds.push(r.id);
+        }
+      }
+
+      commitProjectChange((curr) =>
+        mapActiveStageParts(curr, (parts) => {
+          if (!parts.some((p) => batchMap.has(p.id))) {
+            return parts;
+          }
+          const out: WoodPart[] = [];
+          for (const p of parts) {
+            const replacements = batchMap.get(p.id);
+            if (replacements !== undefined) {
+              out.push(...replacements);
+            } else {
+              out.push(p);
+            }
+          }
+          return out;
+        })
+      );
+
+      setSelectedIds((prev) => {
+        const hadTargetSelected = prev.some((id) => targetIdSet.has(id));
+        if (hadTargetSelected) {
+          const kept = prev.filter((id) => !targetIdSet.has(id));
+          return Array.from(new Set([...kept, ...resultingIds]));
+        }
+        return Array.from(new Set(resultingIds));
+      });
+    },
+    [commitProjectChange]
+  );
+
   const togglePartVisibility = useCallback(
     (partId: string) => {
       commitProjectChange((curr) =>
@@ -840,6 +893,7 @@ export function useProjectStore() {
     addPart,
     updateParts,
     replacePartWithParts,
+    batchReplaceParts,
     togglePartVisibility,
     togglePartLock,
     deleteSelectedParts,

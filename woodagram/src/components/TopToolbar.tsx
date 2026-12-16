@@ -1,93 +1,88 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ChevronDown,
-  ClipboardPaste,
-  Copy,
-  CopyPlus,
-  Download,
-  FlipHorizontal2,
-  FlipVertical2,
-  FolderOpen,
-  HelpCircle,
-  MousePointer,
-  Redo2,
-  RotateCw,
-  Scissors,
-  SquarePlus,
-  Trash2,
-  Undo2,
-} from 'lucide-react';
-import type { DisplayUnit } from '../types/project';
-import { STARTER_TEMPLATES } from '../engine';
+import { ChevronDown, Download, Redo2, Undo2 } from 'lucide-react';
+import type { DisplayUnit, PlaneId } from '../types/project';
+import { STARTER_TEMPLATES, formatLength, parseLengthInput } from '../engine';
 import type { ProjectStore } from '../state/useProjectStore';
 
 export interface TopToolbarProps {
   store: ProjectStore;
   onOpenExport: () => void;
-  onOpenGuide: () => void;
 }
 
+const PLANE_TABS: Array<{
+  id: PlaneId;
+  label: string;
+  axes: string;
+  shortcut: string;
+}> = [
+  { id: 'front', label: 'Front', axes: 'W×H', shortcut: '1' },
+  { id: 'side', label: 'Side', axes: 'D×H', shortcut: '2' },
+  { id: 'top', label: 'Top', axes: 'W×D', shortcut: '3' },
+];
+
+const UNIT_OPTIONS: DisplayUnit[] = ['mm', 'cm', 'in'];
 const SNAP_OPTIONS: Array<{ label: string; value: number }> = [
   { label: 'Off', value: 0 },
-  { label: '1 mm', value: 1 },
-  { label: '5 mm', value: 5 },
-  { label: '10 mm', value: 10 },
-  { label: '25 mm', value: 25 },
+  { label: '1', value: 1 },
+  { label: '5', value: 5 },
+  { label: '10', value: 10 },
+  { label: '25', value: 25 },
 ];
+const THICKNESS_PRESETS_MM = [12, 15, 18, 25];
+const KERF_PRESETS_MM = [0, 3];
 
-const UNIT_OPTIONS: Array<{ label: string; value: DisplayUnit }> = [
-  { label: 'mm', value: 'mm' },
-  { label: 'cm', value: 'cm' },
-  { label: 'in', value: 'in' },
-];
-
-export function TopToolbar({
-  store,
-  onOpenExport,
-  onOpenGuide,
-}: TopToolbarProps) {
+export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
   const {
     project,
-    activeTool,
-    selectedParts,
-    clipboard,
+    activePlane,
+    sawKerfMm,
     canUndo,
     canRedo,
     setTitle,
-    setActiveTool,
-    setSnapMm,
+    setActivePlane,
     setUnit,
+    setSnapMm,
+    setDefaultThicknessMm,
+    setSawKerfMm,
     undo,
     redo,
-    copySelected,
-    pasteClipboard,
-    duplicateSelected,
-    reflectSelected,
-    mirrorCopySelected,
-    rotateSelected90,
-    deleteSelectedParts,
     loadTemplate,
   } = store;
 
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const [openMenu, setOpenMenu] = useState<'examples' | 'settings' | null>(null);
+  const [thicknessDraft, setThicknessDraft] = useState(() =>
+    formatLength(project.defaultThicknessMm, project.unit, false)
+  );
 
-  const hasSelection = selectedParts.length > 0;
-  const hasUnlockedSelection = selectedParts.some((p) => !p.locked);
-  const canPaste = clipboard.length > 0;
+  const examplesRef = useRef<HTMLDivElement | null>(null);
+  const settingsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!templatesOpen) return;
+    setThicknessDraft(
+      formatLength(project.defaultThicknessMm, project.unit, false)
+    );
+  }, [project.defaultThicknessMm, project.unit]);
+
+  useEffect(() => {
+    if (!openMenu) return;
     const handlePointerDown = (evt: MouseEvent) => {
+      const target = evt.target as Node;
       if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(evt.target as Node)
+        openMenu === 'examples' &&
+        examplesRef.current &&
+        !examplesRef.current.contains(target)
       ) {
-        setTemplatesOpen(false);
+        setOpenMenu(null);
+      } else if (
+        openMenu === 'settings' &&
+        settingsRef.current &&
+        !settingsRef.current.contains(target)
+      ) {
+        setOpenMenu(null);
       }
     };
     const handleKeyDown = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape') setTemplatesOpen(false);
+      if (evt.key === 'Escape') setOpenMenu(null);
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -95,16 +90,34 @@ export function TopToolbar({
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [templatesOpen]);
+  }, [openMenu]);
+
+  const commitThicknessDraft = (raw: string) => {
+    const parsed = parseLengthInput(raw, project.unit);
+    if (parsed !== null && parsed >= 1) {
+      setDefaultThicknessMm(parsed);
+      setThicknessDraft(formatLength(parsed, project.unit, false));
+    } else {
+      setThicknessDraft(
+        formatLength(project.defaultThicknessMm, project.unit, false)
+      );
+    }
+  };
+
+  const snapSummary =
+    project.snapMm === 0 ? 'Off' : `${project.snapMm}mm`;
 
   return (
     <header className="top-toolbar" role="banner">
-      {/* Left: Emblem + Editable Project Title + Starter Templates */}
-      <div className="toolbar-brand-cluster">
-        <div className="brand-emblem" title="Woodagram — Friendly 2D-to-3D Woodworking & Craft Designer">
+      {/* Left: Logo + Project Title + Examples */}
+      <div className="tb-left">
+        <div
+          className="brand-emblem"
+          title="Woodagram — 2D-to-3D Woodworking Sketchpad"
+        >
           <svg
-            width="26"
-            height="26"
+            width="22"
+            height="22"
             viewBox="0 0 28 28"
             fill="none"
             aria-hidden="true"
@@ -114,20 +127,18 @@ export function TopToolbar({
               y="3"
               width="24"
               height="22"
-              rx="5"
+              rx="6"
               fill="#C85A28"
             />
-            <path
-              d="M7 20V8H13.5V12.5H10.5V20H7Z"
-              fill="#FAF7F0"
-            />
-            <path
-              d="M15 8L21 13.5V20H15V8Z"
-              fill="#EAD3AC"
-            />
+            <path d="M7 20V8H13.5V12.5H10.5V20H7Z" fill="#FAF7F0" />
+            <path d="M15 8L21 13.5V20H15V8Z" fill="#EAD3AC" />
           </svg>
           <span className="brand-wordmark">Woodagram</span>
         </div>
+
+        <span className="tb-slash" aria-hidden="true">
+          /
+        </span>
 
         <label className="project-title-field" htmlFor="toolbar-project-title">
           <span className="sr-only">Project Name</span>
@@ -137,31 +148,33 @@ export function TopToolbar({
             type="text"
             value={project.title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Untitled Wood Project"
-            title="Click to rename your project"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') {
+                e.currentTarget.blur();
+              }
+            }}
+            placeholder="Untitled Project"
+            title="Click to rename project"
           />
         </label>
 
-        <div className="templates-dropdown-wrap" ref={dropdownRef}>
+        <div className="tb-popover-wrap" ref={examplesRef}>
           <button
             id="toolbar-templates-btn"
             type="button"
-            className={`tb-btn tb-btn-subtle ${templatesOpen ? 'is-open' : ''}`}
-            onClick={() => setTemplatesOpen((v) => !v)}
-            aria-expanded={templatesOpen}
-            title="Load a ready-made starter example or empty workbench"
+            className={`tb-ghost-btn ${openMenu === 'examples' ? 'is-open' : ''}`}
+            onClick={() =>
+              setOpenMenu((curr) => (curr === 'examples' ? null : 'examples'))
+            }
+            aria-expanded={openMenu === 'examples'}
+            title="Load a starter project or blank workbench"
           >
-            <FolderOpen size={15} />
             <span>Examples</span>
             <ChevronDown size={13} />
           </button>
 
-          {templatesOpen && (
-            <div className="templates-popover" role="menu">
-              <div className="templates-popover-header">
-                <strong>Starter Projects</strong>
-                <span>Pick an example to explore or start fresh</span>
-              </div>
+          {openMenu === 'examples' && (
+            <div className="tb-popover examples-popover" role="menu">
               {STARTER_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.id}
@@ -171,7 +184,7 @@ export function TopToolbar({
                   role="menuitem"
                   onClick={() => {
                     loadTemplate(tpl.id);
-                    setTemplatesOpen(false);
+                    setOpenMenu(null);
                   }}
                 >
                   <div className="template-menu-top">
@@ -186,219 +199,180 @@ export function TopToolbar({
         </div>
       </div>
 
-      {/* Center: Undo/Redo + Primary Tools + Craft Transform Buttons */}
-      <div className="toolbar-tools-cluster" role="toolbar" aria-label="Drawing and editing tools">
-        <div className="tb-group">
+      {/* Center: 3 View Plane Segmented Pill */}
+      <nav className="tb-center" aria-label="2D View Plane">
+        <div className="plane-segmented-pill" role="tablist">
+          {PLANE_TABS.map((tab) => {
+            const isActive = activePlane === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`plane-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`plane-pill-tab ${isActive ? 'is-active' : ''}`}
+                onClick={() => setActivePlane(tab.id)}
+                title={`Switch to ${tab.label} view (${tab.axes}) — Shortcut: ${tab.shortcut}`}
+              >
+                <span className="plane-pill-name">{tab.label}</span>
+                <span className="plane-pill-axes">{tab.axes}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Right: Undo/Redo + Settings Pill + Save / Export */}
+      <div className="tb-right">
+        <div className="tb-history-group">
           <button
             id="toolbar-undo"
             type="button"
-            className="tb-btn"
+            className="tb-icon-btn"
             disabled={!canUndo}
             onClick={undo}
-            title="Undo last action (Ctrl+Z)"
+            aria-label="Undo"
+            title="Undo (⌘Z)"
           >
             <Undo2 size={15} />
-            <span>Undo</span>
           </button>
           <button
             id="toolbar-redo"
             type="button"
-            className="tb-btn"
+            className="tb-icon-btn"
             disabled={!canRedo}
             onClick={redo}
-            title="Redo action (Ctrl+Y / Ctrl+Shift+Z)"
+            aria-label="Redo"
+            title="Redo (⇧⌘Z)"
           >
             <Redo2 size={15} />
-            <span>Redo</span>
           </button>
         </div>
 
-        <span className="tb-divider" aria-hidden="true" />
+        <div className="tb-popover-wrap" ref={settingsRef}>
+          <button
+            id="toolbar-settings-btn"
+            type="button"
+            className={`tb-settings-pill ${openMenu === 'settings' ? 'is-open' : ''}`}
+            onClick={() =>
+              setOpenMenu((curr) => (curr === 'settings' ? null : 'settings'))
+            }
+            aria-expanded={openMenu === 'settings'}
+            title="Units, grid snap, board thickness & saw kerf"
+          >
+            <span className="tb-settings-mono">
+              {project.unit} · {snapSummary}
+            </span>
+            <ChevronDown size={13} />
+          </button>
 
-        <div className="tb-group tb-primary-tools">
-          <button
-            id="tool-select"
-            type="button"
-            className={`tb-btn ${activeTool === 'select' ? 'is-active' : ''}`}
-            onClick={() => setActiveTool('select')}
-            title="Select, drag, and resize pieces (Shortcut: V)"
-          >
-            <MousePointer size={15} />
-            <span>Select</span>
-          </button>
-          <button
-            id="tool-draw-box"
-            type="button"
-            className={`tb-btn ${activeTool === 'draw-box' ? 'is-active' : ''}`}
-            onClick={() => setActiveTool('draw-box')}
-            title="Click & drag on the canvas to draw a board or solid block (Shortcut: B)"
-          >
-            <SquarePlus size={15} />
-            <span>Draw Board</span>
-          </button>
-          <button
-            id="tool-split-saw"
-            type="button"
-            className={`tb-btn ${activeTool === 'split-saw' ? 'is-active' : ''}`}
-            onClick={() => setActiveTool('split-saw')}
-            title="Drag a saw line across any lump or board to slice it into separate parts (Shortcut: S)"
-          >
-            <Scissors size={15} />
-            <span>Saw / Split</span>
-          </button>
+          {openMenu === 'settings' && (
+            <div className="tb-popover settings-popover" role="dialog" aria-label="Workbench settings">
+              <div className="settings-row">
+                <span className="settings-label">Units</span>
+                <div className="settings-seg">
+                  {UNIT_OPTIONS.map((u) => (
+                    <button
+                      key={u}
+                      id={`setting-unit-${u}`}
+                      type="button"
+                      className={`settings-seg-btn ${project.unit === u ? 'is-active' : ''}`}
+                      onClick={() => setUnit(u)}
+                    >
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <span className="settings-label">Grid Snap (mm)</span>
+                <div className="settings-seg">
+                  {SNAP_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      id={`setting-snap-${opt.value}`}
+                      type="button"
+                      className={`settings-seg-btn ${project.snapMm === opt.value ? 'is-active' : ''}`}
+                      onClick={() => setSnapMm(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <span className="settings-label">New Board Thickness</span>
+                <div className="settings-inline-controls">
+                  <div className="settings-seg">
+                    {THICKNESS_PRESETS_MM.map((mm) => (
+                      <button
+                        key={mm}
+                        id={`setting-thickness-${mm}`}
+                        type="button"
+                        className={`settings-seg-btn ${
+                          Math.abs(project.defaultThicknessMm - mm) < 0.05
+                            ? 'is-active'
+                            : ''
+                        }`}
+                        onClick={() => setDefaultThicknessMm(mm)}
+                      >
+                        {mm}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="settings-mini-input-wrap">
+                    <input
+                      id="setting-thickness-custom"
+                      type="text"
+                      inputMode="decimal"
+                      className="settings-mini-input"
+                      value={thicknessDraft}
+                      onChange={(e) => setThicknessDraft(e.target.value)}
+                      onBlur={() => commitThicknessDraft(thicknessDraft)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                      }}
+                      aria-label="Custom board thickness"
+                    />
+                    <span className="settings-mini-unit">{project.unit}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <span className="settings-label">Saw Kerf</span>
+                <div className="settings-seg">
+                  {KERF_PRESETS_MM.map((mm) => (
+                    <button
+                      key={mm}
+                      id={`setting-kerf-${mm}`}
+                      type="button"
+                      className={`settings-seg-btn ${
+                        Math.abs(sawKerfMm - mm) < 0.05 ? 'is-active' : ''
+                      }`}
+                      onClick={() => setSawKerfMm(mm)}
+                    >
+                      {mm} mm
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-
-        <span className="tb-divider" aria-hidden="true" />
-
-        <div className="tb-group">
-          <button
-            id="toolbar-copy"
-            type="button"
-            className="tb-btn"
-            disabled={!hasSelection}
-            onClick={copySelected}
-            title={hasSelection ? 'Copy selected piece(s) (Ctrl+C)' : 'Select a piece first to copy'}
-          >
-            <Copy size={14} />
-            <span>Copy</span>
-          </button>
-          <button
-            id="toolbar-paste"
-            type="button"
-            className="tb-btn"
-            disabled={!canPaste}
-            onClick={pasteClipboard}
-            title={canPaste ? 'Paste copied piece(s) (Ctrl+V)' : 'Copy a piece first to paste'}
-          >
-            <ClipboardPaste size={14} />
-            <span>Paste</span>
-          </button>
-          <button
-            id="toolbar-duplicate"
-            type="button"
-            className="tb-btn"
-            disabled={!hasSelection}
-            onClick={duplicateSelected}
-            title={hasSelection ? 'Duplicate selected piece(s) (Ctrl+D)' : 'Select a piece first to duplicate'}
-          >
-            <CopyPlus size={14} />
-            <span>Duplicate</span>
-          </button>
-        </div>
-
-        <span className="tb-divider" aria-hidden="true" />
-
-        <div className="tb-group">
-          <button
-            id="toolbar-flip-h"
-            type="button"
-            className="tb-btn"
-            disabled={!hasUnlockedSelection}
-            onClick={() => reflectSelected('horizontal')}
-            title="Flip selected piece(s) Left ↔ Right in this view"
-          >
-            <FlipHorizontal2 size={14} />
-            <span>Flip ↔</span>
-          </button>
-          <button
-            id="toolbar-flip-v"
-            type="button"
-            className="tb-btn"
-            disabled={!hasUnlockedSelection}
-            onClick={() => reflectSelected('vertical')}
-            title="Flip selected piece(s) Up ↕ Down in this view"
-          >
-            <FlipVertical2 size={14} />
-            <span>Flip ↕</span>
-          </button>
-          <button
-            id="toolbar-mirror-copy"
-            type="button"
-            className="tb-btn"
-            disabled={!hasSelection}
-            onClick={() => mirrorCopySelected('right')}
-            title="Create a mirrored twin right beside the selected piece(s)"
-          >
-            <FlipHorizontal2 size={14} />
-            <span>Mirror Copy</span>
-          </button>
-          <button
-            id="toolbar-rotate-90"
-            type="button"
-            className="tb-btn"
-            disabled={!hasUnlockedSelection}
-            onClick={() => rotateSelected90(true)}
-            title="Rotate selected piece(s) 90° clockwise in this view (R)"
-          >
-            <RotateCw size={14} />
-            <span>Rotate 90°</span>
-          </button>
-          <button
-            id="toolbar-delete"
-            type="button"
-            className="tb-btn tb-btn-danger"
-            disabled={!hasUnlockedSelection}
-            onClick={deleteSelectedParts}
-            title="Delete selected piece(s) (Delete / Backspace)"
-          >
-            <Trash2 size={14} />
-            <span>Delete</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Right: Snap, Units, How it Works, Save & Export */}
-      <div className="toolbar-right-cluster">
-        <label className="tb-select-pill" htmlFor="toolbar-snap-select" title="Grid snapping step when dragging or drawing">
-          <span className="tb-select-label">Snap</span>
-          <select
-            id="toolbar-snap-select"
-            value={project.snapMm}
-            onChange={(e) => setSnapMm(Number(e.target.value))}
-          >
-            {SNAP_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="tb-select-pill" htmlFor="toolbar-unit-select" title="Display measurement units">
-          <span className="tb-select-label">Units</span>
-          <select
-            id="toolbar-unit-select"
-            value={project.unit}
-            onChange={(e) => setUnit(e.target.value as DisplayUnit)}
-          >
-            {UNIT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          id="toolbar-guide-btn"
-          type="button"
-          className="tb-btn tb-btn-guide"
-          onClick={onOpenGuide}
-          title="Open quick visual guide on how Woodagram works (?)"
-        >
-          <HelpCircle size={15} />
-          <span>How it Works</span>
-        </button>
 
         <button
           id="toolbar-export-btn"
           type="button"
-          className="tb-btn tb-btn-primary"
+          className="tb-export-btn"
           onClick={onOpenExport}
-          title="Save project file, download 2D printable plans & cut list, or export 3D models (Ctrl+S)"
+          title="Save project or export 2D plans, cut list & 3D models (⌘S)"
         >
-          <Download size={15} />
-          <span>Save &amp; Export</span>
+          <Download size={14} />
+          <span>Save / Export</span>
         </button>
       </div>
     </header>

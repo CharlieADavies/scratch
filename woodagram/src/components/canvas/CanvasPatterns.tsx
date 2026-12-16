@@ -36,22 +36,22 @@ export function CanvasPatterns({ panX, panY, dotStepPx }: CanvasPatternsProps) {
         <circle cx={half} cy={half} r={1.2} fill="#CEC4B1" />
       </pattern>
 
-      {/* Warm diagonal wood-hatch for Workbench Floor (v <= 0) */}
+      {/* Subtle diagonal hatch ticks for Workbench Floor (v <= 0) */}
       <pattern
         id="wdg-floor-hatch"
         patternUnits="userSpaceOnUse"
-        width={12}
-        height={12}
-        patternTransform="rotate(38)"
+        width={10}
+        height={10}
+        patternTransform="rotate(40)"
       >
         <line
           x1={0}
           y1={0}
           x2={0}
-          y2={12}
-          stroke="#B49B7A"
-          strokeWidth={1.35}
-          strokeOpacity={0.42}
+          y2={10}
+          stroke="#B5A084"
+          strokeWidth={1}
+          strokeOpacity={0.34}
         />
       </pattern>
 

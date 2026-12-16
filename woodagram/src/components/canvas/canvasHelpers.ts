@@ -723,3 +723,492 @@ export function computePolygonCentroid(pts: WorldPoint2D[]): WorldPoint2D {
     v: cv / (3 * areaAcc),
   };
 }
+
+/**
+ * Converts one or more world-space polygon rings (outer + optional holes) into an SVG compound `<path d="..." />` string.
+ */
+export function ringsToSvgPath(
+  rings: readonly (readonly WorldPoint2D[])[],
+  panX: number,
+  panY: number,
+  zoom: number
+): string {
+  const subpaths: string[] = [];
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    const cmds: string[] = [];
+    for (let i = 0; i < ring.length; i++) {
+      const s = worldToScreen(ring[i].u, ring[i].v, panX, panY, zoom);
+      cmds.push(
+        `${i === 0 ? 'M' : 'L'} ${s.x.toFixed(2)} ${s.y.toFixed(2)}`
+      );
+    }
+    cmds.push('Z');
+    subpaths.push(cmds.join(' '));
+  }
+  return subpaths.join(' ');
+}
+
+/**
+ * Re-normalizes original world-space hole rings into an updated outer polygon part's 2D bounds
+ * so dragging an outer vertex preserves existing cutouts/holes in place.
+ */
+export function preserveHolesOnVertexEdit(
+  updatedOuterPart: WoodPart,
+  plane: PlaneId,
+  origWorldHoles: readonly WorldPoint2D[][]
+): WoodPart {
+  if (origWorldHoles.length === 0) {
+    return updatedOuterPart;
+  }
+  const nb = getPartBounds2D(updatedOuterPart, plane);
+  if (nb.uSpan < 1 || nb.vSpan < 1) {
+    return updatedOuterPart;
+  }
+
+  const normalizedHoles: Point2D[][] = origWorldHoles
+    .filter((ring) => ring.length >= 3)
+    .map((ring) =>
+      ring.map((pt) => ({
+        u: Math.max(0, Math.min(1, (pt.u - nb.u) / nb.uSpan)),
+        v: Math.max(0, Math.min(1, (pt.v - nb.v) / nb.vSpan)),
+      }))
+    );
+
+  const outerPoints: Point2D[] =
+    updatedOuterPart.shape === 'polygon' &&
+    updatedOuterPart.extrudePlane === plane &&
+    updatedOuterPart.points &&
+    updatedOuterPart.points.length >= 3
+      ? updatedOuterPart.points
+      : [
+          { u: 0, v: 0 },
+          { u: 1, v: 0 },
+          { u: 1, v: 1 },
+          { u: 0, v: 1 },
+        ];
+
+  return {
+    ...updatedOuterPart,
+    shape: 'polygon',
+    extrudePlane: plane,
+    points: outerPoints,
+    holes: normalizedHoles.length > 0 ? normalizedHoles : undefined,
+  };
+}
+
+function pointToSegmentDist2D(
+  pt: WorldPoint2D,
+  a: WorldPoint2D,
+  b: WorldPoint2D
+): number {
+  const dx = b.u - a.u;
+  const dy = b.v - a.v;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) return Math.hypot(pt.u - a.u, pt.v - a.v);
+  const t = Math.max(
+    0,
+    Math.min(1, ((pt.u - a.u) * dx + (pt.v - a.v) * dy) / lenSq)
+  );
+  return Math.hypot(pt.u - (a.u + t * dx), pt.v - (a.v + t * dy));
+}
+
+export function pointInRing2D(
+  pt: WorldPoint2D,
+  ring: readonly WorldPoint2D[],
+  includeBoundary = true
+): boolean {
+  const n = ring.length;
+  if (n < 3) return false;
+  const eps = 1e-4;
+
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const pi = ring[i];
+    const pj = ring[j];
+    if (pointToSegmentDist2D(pt, pj, pi) <= eps) {
+      return includeBoundary;
+    }
+    const intersects =
+      pi.v > pt.v !== pj.v > pt.v &&
+      pt.u < ((pj.u - pi.u) * (pt.v - pi.v)) / (pj.v - pi.v) + pi.u;
+    if (intersects) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function segmentsIntersect2D(
+  a1: WorldPoint2D,
+  a2: WorldPoint2D,
+  b1: WorldPoint2D,
+  b2: WorldPoint2D
+): boolean {
+  const eps = 1e-6;
+  if (
+    Math.max(a1.u, a2.u) < Math.min(b1.u, b2.u) - eps ||
+    Math.min(a1.u, a2.u) > Math.max(b1.u, b2.u) + eps ||
+    Math.max(a1.v, a2.v) < Math.min(b1.v, b2.v) - eps ||
+    Math.min(a1.v, a2.v) > Math.max(b1.v, b2.v) + eps
+  ) {
+    return false;
+  }
+
+  const cross = (o: WorldPoint2D, p: WorldPoint2D, q: WorldPoint2D) =>
+    (p.u - o.u) * (q.v - o.v) - (p.v - o.v) * (q.u - o.u);
+
+  const d1 = cross(a1, a2, b1);
+  const d2 = cross(a1, a2, b2);
+  const d3 = cross(b1, b2, a1);
+  const d4 = cross(b1, b2, a2);
+
+  if (
+    ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+    ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps))
+  ) {
+    return true;
+  }
+
+  if (Math.abs(d1) <= eps && pointToSegmentDist2D(b1, a1, a2) <= eps) return true;
+  if (Math.abs(d2) <= eps && pointToSegmentDist2D(b2, a1, a2) <= eps) return true;
+  if (Math.abs(d3) <= eps && pointToSegmentDist2D(a1, b1, b2) <= eps) return true;
+  if (Math.abs(d4) <= eps && pointToSegmentDist2D(a2, b1, b2) <= eps) return true;
+
+  return false;
+}
+
+function ringBounds(ring: readonly WorldPoint2D[]): Box2D {
+  let minU = Infinity;
+  let maxU = -Infinity;
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const p of ring) {
+    if (p.u < minU) minU = p.u;
+    if (p.u > maxU) maxU = p.u;
+    if (p.v < minV) minV = p.v;
+    if (p.v > maxV) maxV = p.v;
+  }
+  return { minU, maxU, minV, maxV };
+}
+
+/**
+ * Tests whether `cutter` overlaps the filled region of `(outer \ holes)`.
+ */
+export function polygonsOverlap2D(
+  outer: readonly WorldPoint2D[],
+  holes: readonly WorldPoint2D[][],
+  cutter: readonly WorldPoint2D[]
+): boolean {
+  if (outer.length < 3 || cutter.length < 3) return false;
+  const ob = ringBounds(outer);
+  const cb = ringBounds(cutter);
+  if (
+    ob.maxU <= cb.minU + 1e-4 ||
+    ob.minU >= cb.maxU - 1e-4 ||
+    ob.maxV <= cb.minV + 1e-4 ||
+    ob.minV >= cb.maxV - 1e-4
+  ) {
+    return false;
+  }
+
+  const isInsideMaterial = (pt: WorldPoint2D): boolean =>
+    pointInRing2D(pt, outer, false) &&
+    !holes.some((h) => pointInRing2D(pt, h, false));
+
+  for (let i = 0; i < cutter.length; i++) {
+    const a = cutter[i];
+    const b = cutter[(i + 1) % cutter.length];
+    if (isInsideMaterial(a)) return true;
+    if (isInsideMaterial({ u: (a.u + b.u) * 0.5, v: (a.v + b.v) * 0.5 })) {
+      return true;
+    }
+  }
+
+  const cutterCentroid = computePolygonCentroid([...cutter]);
+  if (isInsideMaterial(cutterCentroid)) return true;
+
+  for (let i = 0; i < outer.length; i++) {
+    const a = outer[i];
+    const b = outer[(i + 1) % outer.length];
+    if (pointInRing2D(a, cutter, false)) return true;
+    if (
+      pointInRing2D(
+        { u: (a.u + b.u) * 0.5, v: (a.v + b.v) * 0.5 },
+        cutter,
+        false
+      ) &&
+      !holes.some((h) =>
+        pointInRing2D(
+          { u: (a.u + b.u) * 0.5, v: (a.v + b.v) * 0.5 },
+          h,
+          false
+        )
+      )
+    ) {
+      return true;
+    }
+  }
+
+  for (const hole of holes) {
+    for (const hv of hole) {
+      if (pointInRing2D(hv, cutter, false)) return true;
+    }
+  }
+
+  const allPartRings = [outer, ...holes];
+  for (let ci = 0; ci < cutter.length; ci++) {
+    const c1 = cutter[ci];
+    const c2 = cutter[(ci + 1) % cutter.length];
+    for (const ring of allPartRings) {
+      for (let ri = 0; ri < ring.length; ri++) {
+        const r1 = ring[ri];
+        const r2 = ring[(ri + 1) % ring.length];
+        if (segmentsIntersect2D(c1, c2, r1, r2)) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Tests whether line segment `p1 -> p2` touches or crosses the filled region `(outer \ holes)`.
+ */
+export function segmentTouchesPart2D(
+  p1: WorldPoint2D,
+  p2: WorldPoint2D,
+  outer: readonly WorldPoint2D[],
+  holes: readonly WorldPoint2D[][]
+): boolean {
+  if (outer.length < 3) return false;
+  const isInsideMaterial = (pt: WorldPoint2D): boolean =>
+    pointInRing2D(pt, outer, true) &&
+    !holes.some((h) => pointInRing2D(pt, h, false));
+
+  if (
+    isInsideMaterial(p1) ||
+    isInsideMaterial(p2) ||
+    isInsideMaterial({ u: (p1.u + p2.u) * 0.5, v: (p1.v + p2.v) * 0.5 })
+  ) {
+    return true;
+  }
+
+  for (const ring of [outer, ...holes]) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      if (segmentsIntersect2D(p1, p2, a, b)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function didCutModifyPart(
+  orig: WoodPart,
+  replacements: readonly WoodPart[],
+  plane: PlaneId
+): boolean {
+  if (replacements.length !== 1) return true;
+  const next = replacements[0];
+  if (next === orig) return false;
+
+  const bOrig = getPartBounds2D(orig, plane);
+  const bNext = getPartBounds2D(next, plane);
+  if (
+    Math.abs(bOrig.u - bNext.u) > 1e-3 ||
+    Math.abs(bOrig.v - bNext.v) > 1e-3 ||
+    Math.abs(bOrig.uSpan - bNext.uSpan) > 1e-3 ||
+    Math.abs(bOrig.vSpan - bNext.vSpan) > 1e-3
+  ) {
+    return true;
+  }
+
+  if (orig.shape !== next.shape) return true;
+  const origPtsLen = orig.points?.length ?? 0;
+  const nextPtsLen = next.points?.length ?? 0;
+  if (origPtsLen !== nextPtsLen) return true;
+
+  const origHolesLen = orig.holes?.length ?? 0;
+  const nextHolesLen = next.holes?.length ?? 0;
+  if (origHolesLen !== nextHolesLen) return true;
+
+  if (orig.points && next.points) {
+    for (let i = 0; i < orig.points.length; i++) {
+      if (
+        Math.hypot(
+          orig.points[i].u - next.points[i].u,
+          orig.points[i].v - next.points[i].v
+        ) > 1e-4
+      ) {
+        return true;
+      }
+    }
+  }
+
+  if (orig.holes && next.holes) {
+    for (let h = 0; h < orig.holes.length; h++) {
+      if (orig.holes[h].length !== next.holes[h].length) return true;
+      for (let i = 0; i < orig.holes[h].length; i++) {
+        if (
+          Math.hypot(
+            orig.holes[h][i].u - next.holes[h][i].u,
+            orig.holes[h][i].v - next.holes[h][i].v
+          ) > 1e-4
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export interface ResolvedCutHit {
+  part: WoodPart;
+  replacements: WoodPart[];
+}
+
+/**
+ * Smart Cut Target Rule for `cut-rect` and `cut-hole`:
+ * - If any selected unlocked part is overlapped & modified by `cutterWorld`, cut ONLY those selected unlocked parts.
+ * - Otherwise, cut ONLY the **topmost** unlocked part overlapped & modified by `cutterWorld`
+ *   (preventing accidental drill-through into walls behind the front wall).
+ */
+export function resolveCutTargets(params: {
+  sortedVisibleParts: readonly WoodPart[];
+  selectedSet: ReadonlySet<string>;
+  plane: PlaneId;
+  cutterWorld: WorldPoint2D[];
+  getOutline: (part: WoodPart, plane: PlaneId) => WorldPoint2D[];
+  getHoles: (part: WoodPart, plane: PlaneId) => WorldPoint2D[][];
+  cutFn: (
+    part: WoodPart,
+    plane: PlaneId,
+    cutter: WorldPoint2D[]
+  ) => WoodPart[];
+}): ResolvedCutHit[] {
+  const {
+    sortedVisibleParts,
+    selectedSet,
+    plane,
+    cutterWorld,
+    getOutline,
+    getHoles,
+    cutFn,
+  } = params;
+  if (cutterWorld.length < 3) return [];
+
+  const unlocked = sortedVisibleParts.filter((p) => !p.locked);
+  if (unlocked.length === 0) return [];
+
+  const tryCutPart = (part: WoodPart): ResolvedCutHit | null => {
+    const outer = getOutline(part, plane);
+    const holes = getHoles(part, plane);
+    if (!polygonsOverlap2D(outer, holes, cutterWorld)) {
+      return null;
+    }
+    const replacements = cutFn(part, plane, cutterWorld);
+    if (!didCutModifyPart(part, replacements, plane)) {
+      return null;
+    }
+    return { part, replacements };
+  };
+
+  if (selectedSet.size > 0) {
+    const selectedHits: ResolvedCutHit[] = [];
+    for (const part of unlocked) {
+      if (!selectedSet.has(part.id)) continue;
+      const hit = tryCutPart(part);
+      if (hit) selectedHits.push(hit);
+    }
+    if (selectedHits.length > 0) {
+      return selectedHits;
+    }
+  }
+
+  // Topmost unlocked part (sortedVisibleParts is back-to-front, so last is topmost)
+  for (let i = unlocked.length - 1; i >= 0; i--) {
+    const hit = tryCutPart(unlocked[i]);
+    if (hit) {
+      return [hit];
+    }
+  }
+
+  return [];
+}
+
+export interface ResolvedSawHit {
+  part: WoodPart;
+  pieces: WoodPart[];
+}
+
+/**
+ * Smart Saw Target Rule for `split-saw`:
+ * - If any selected unlocked part is sliced by `[startWorld, endWorld]`, slice ONLY those selected unlocked parts.
+ * - Otherwise, slice all unlocked parts crossed by `[startWorld, endWorld]`.
+ */
+export function resolveSawTargets(params: {
+  sortedVisibleParts: readonly WoodPart[];
+  selectedSet: ReadonlySet<string>;
+  plane: PlaneId;
+  startWorld: WorldPoint2D;
+  endWorld: WorldPoint2D;
+  sawKerfMm: number;
+  getOutline: (part: WoodPart, plane: PlaneId) => WorldPoint2D[];
+  getHoles: (part: WoodPart, plane: PlaneId) => WorldPoint2D[][];
+  splitFn: (
+    part: WoodPart,
+    plane: PlaneId,
+    start: WorldPoint2D,
+    end: WorldPoint2D,
+    kerfMm: number
+  ) => WoodPart[];
+}): ResolvedSawHit[] {
+  const {
+    sortedVisibleParts,
+    selectedSet,
+    plane,
+    startWorld,
+    endWorld,
+    sawKerfMm,
+    getOutline,
+    getHoles,
+    splitFn,
+  } = params;
+
+  if (
+    Math.hypot(endWorld.u - startWorld.u, endWorld.v - startWorld.v) < 2
+  ) {
+    return [];
+  }
+
+  const allHits: ResolvedSawHit[] = [];
+  for (const part of sortedVisibleParts) {
+    if (part.locked) continue;
+    const box = getPartBox2D(part, plane);
+    if (!segmentIntersectsBox2D(startWorld, endWorld, box)) continue;
+    const outer = getOutline(part, plane);
+    const holes = getHoles(part, plane);
+    if (!segmentTouchesPart2D(startWorld, endWorld, outer, holes)) continue;
+
+    const pieces = splitFn(part, plane, startWorld, endWorld, sawKerfMm);
+    if (pieces.length >= 2 || didCutModifyPart(part, pieces, plane)) {
+      allHits.push({ part, pieces });
+    }
+  }
+
+  if (selectedSet.size > 0) {
+    const selectedHits = allHits.filter((h) => selectedSet.has(h.part.id));
+    if (selectedHits.length > 0) {
+      return selectedHits;
+    }
+  }
+
+  return allHits;
+}

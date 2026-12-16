@@ -5,21 +5,28 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Lock, Maximize2, Minus, Plus, Scissors } from 'lucide-react';
+import { Lock, Maximize2, Minus, Plus } from 'lucide-react';
 import {
   PLANE_META,
   type EditorTool,
   type PlaneId,
-  type Point2D,
   type WoodPart,
   type WorldPoint2D,
 } from '../../types/project';
-import type { Canvas2DProps } from '../../types/handles';
+import type {
+  Canvas2DProps,
+  PartReplacementBatchItem,
+} from '../../types/handles';
 import {
   computeAssemblyBounds,
+  createCirclePolygon2D,
   createPresetShapePart,
+  createRectPolygon2D,
+  cutPartWithPolygon2D,
   formatLength,
   getPartBounds2D,
+  getPartSvgPath2D,
+  getPartWorldHoles2D,
   getPartWorldOutline2D,
   hitTestPart2D,
   normalizeWorldPolygonToPart,
@@ -51,8 +58,11 @@ import {
   getResizeHandlePlacements,
   mergeBoxes2D,
   prepareNormalizedPolygon,
+  preserveHolesOnVertexEdit,
+  resolveCutTargets,
+  resolveSawTargets,
+  ringsToSvgPath,
   screenToWorld,
-  segmentIntersectsBox2D,
   sortPartsByDepth,
   worldToScreen,
   type AlignmentGuide,
@@ -62,6 +72,8 @@ import {
 import './Canvas2D.css';
 
 type PresetDragShape = 'box' | 'wedge' | 'trapezoid' | 'cylinder';
+
+const DEFAULT_DRILL_RADIUS_MM = 18; // Ø 36 mm friendly default entrance/dowel hole
 
 type DragState =
   | {
@@ -108,6 +120,7 @@ type DragState =
       vertexIndex: number;
       origPart: WoodPart;
       origWorldPts: WorldPoint2D[];
+      origWorldHoles: WorldPoint2D[][];
       otherBoxes: Box2D[];
       hasMoved: boolean;
       latestPart: WoodPart;
@@ -126,6 +139,21 @@ type DragState =
       kind: 'saw';
       startWorld: WorldPoint2D;
       currentWorld: WorldPoint2D;
+      cursorScreen: { x: number; y: number };
+    }
+  | {
+      kind: 'cut-rect';
+      startWorld: WorldPoint2D;
+      currentWorld: WorldPoint2D;
+      otherBoxes: Box2D[];
+      cursorScreen: { x: number; y: number };
+    }
+  | {
+      kind: 'cut-hole';
+      centerWorld: WorldPoint2D;
+      currentWorld: WorldPoint2D;
+      radiusMm: number;
+      isClickDefault: boolean;
       cursorScreen: { x: number; y: number };
     };
 
@@ -148,6 +176,29 @@ function toolToPresetShape(tool: EditorTool): PresetDragShape | null {
       return 'trapezoid';
     case 'draw-cylinder':
       return 'cylinder';
+    default:
+      return null;
+  }
+}
+
+function getToolBannerText(tool: EditorTool): string | null {
+  switch (tool) {
+    case 'draw-box':
+      return 'Board — Drag to sketch a board (or click for 120 × 80 mm)';
+    case 'draw-wedge':
+      return 'Wedge — Drag to sketch a sloped wedge';
+    case 'draw-trapezoid':
+      return 'Taper — Drag to sketch a tapered board';
+    case 'draw-cylinder':
+      return 'Round — Drag to sketch a dowel or cylinder';
+    case 'draw-polygon':
+      return 'Polygon — Click corners to trace a shape, then Enter to finish';
+    case 'split-saw':
+      return 'Saw — Drag a line across a piece to slice it';
+    case 'cut-rect':
+      return 'Cutout — Drag a box to notch an edge or cut a window';
+    case 'cut-hole':
+      return 'Drill — Drag from center (or click) to punch a round hole';
     default:
       return null;
   }
@@ -183,21 +234,15 @@ function buildPreviewOutlinePoints(
       { u: u + 0.18 * uSpan, v: v + vSpan },
     ];
   }
-  // cylinder ellipse
-  const segs = 32;
-  const cx = u + uSpan / 2;
-  const cy = v + vSpan / 2;
-  const rx = uSpan / 2;
-  const ry = vSpan / 2;
-  const pts: WorldPoint2D[] = [];
-  for (let i = 0; i < segs; i++) {
-    const theta = (i / segs) * Math.PI * 2;
-    pts.push({
-      u: cx + Math.cos(theta) * rx,
-      v: cy + Math.sin(theta) * ry,
-    });
-  }
-  return pts;
+  return createCirclePolygon2D(
+    u + uSpan * 0.5,
+    v + vSpan * 0.5,
+    1,
+    32
+  ).map((pt) => ({
+    u: u + uSpan * 0.5 + (pt.u - (u + uSpan * 0.5)) * (uSpan * 0.5),
+    v: v + vSpan * 0.5 + (pt.v - (v + vSpan * 0.5)) * (vSpan * 0.5),
+  }));
 }
 
 function renderSvgPill(
@@ -209,14 +254,18 @@ function renderSvgPill(
     border?: string;
     color?: string;
     fontSize?: number;
-     interactive?: boolean;
+    fontFamily?: string;
+    fontWeight?: number;
+    interactive?: boolean;
     onPointerDown?: (e: React.PointerEvent<SVGGElement>) => void;
     title?: string;
   }
 ) {
   const fontSize = options?.fontSize ?? 11;
-  const approxWidth = Math.max(46, text.length * (fontSize * 0.62) + 18);
-  const height = fontSize + 11;
+  const fontFamily = options?.fontFamily ?? "'JetBrains Mono', monospace";
+  const charFactor = fontFamily.includes('Mono') ? 0.62 : 0.55;
+  const approxWidth = Math.max(44, text.length * (fontSize * charFactor) + 18);
+  const height = fontSize + 10;
   const bg = options?.bg ?? '#FFFDF8';
   const border = options?.border ?? '#3B6E8C';
   const color = options?.color ?? '#1E293B';
@@ -240,7 +289,7 @@ function renderSvgPill(
         rx={6}
         fill={bg}
         stroke={border}
-        strokeWidth={1.35}
+        strokeWidth={1.25}
         filter="url(#wdg-pill-shadow)"
       />
       <text
@@ -249,9 +298,9 @@ function renderSvgPill(
         textAnchor="middle"
         dominantBaseline="central"
         fill={color}
-        fontFamily="'JetBrains Mono', monospace"
+        fontFamily={fontFamily}
         fontSize={fontSize}
-        fontWeight={600}
+        fontWeight={options?.fontWeight ?? 600}
       >
         {text}
       </text>
@@ -276,6 +325,7 @@ export function Canvas2D(props: Canvas2DProps) {
     onAddPart,
     onUpdateParts,
     onReplacePartWithParts,
+    onBatchReplaceParts,
     onToolChange,
   } = props;
 
@@ -287,7 +337,7 @@ export function Canvas2D(props: Canvas2DProps) {
     width: 840,
     height: 580,
   });
-  const [panX, setPanX] = useState<number>(200);
+  const [panX, setPanX] = useState<number>(210);
   const [panY, setPanY] = useState<number>(430);
   const [zoom, setZoom] = useState<number>(0.65);
 
@@ -331,6 +381,28 @@ export function Canvas2D(props: Canvas2DProps) {
   const singleSelectedPart =
     selectedVisibleParts.length === 1 ? selectedVisibleParts[0] : null;
 
+  const hoveredPart = useMemo(
+    () =>
+      hoveredPartId
+        ? sortedVisibleParts.find((p) => p.id === hoveredPartId) ?? null
+        : null,
+    [hoveredPartId, sortedVisibleParts]
+  );
+
+  const commitReplacementBatch = useCallback(
+    (batch: PartReplacementBatchItem[], actionLabel: string) => {
+      if (batch.length === 0) return;
+      if (onBatchReplaceParts) {
+        onBatchReplaceParts(batch, actionLabel);
+      } else {
+        for (const item of batch) {
+          onReplacePartWithParts(item.targetId, item.replacements, actionLabel);
+        }
+      }
+    },
+    [onBatchReplaceParts, onReplacePartWithParts]
+  );
+
   // Determine default w coordinate for newly drawn shapes
   const getNewPartW = useCallback((): number => {
     if (selectedIds.length === 1) {
@@ -342,7 +414,7 @@ export function Canvas2D(props: Canvas2DProps) {
     return 0;
   }, [parts, plane, selectedIds]);
 
-  // Compute target 2D assembly bounds in a given plane for Fit All
+  // Compute target 2D assembly bounds in a given plane for Fit
   const computePlaneFitBox = useCallback(
     (targetPlane: PlaneId): Box2D => {
       const activeVisible = parts.filter((p) => p.visible !== false);
@@ -388,16 +460,19 @@ export function Canvas2D(props: Canvas2DProps) {
   );
 
   const fitAll = useCallback(
-    (targetPlane: PlaneId = plane, customVp?: { width: number; height: number }) => {
+    (
+      targetPlane: PlaneId = plane,
+      customVp?: { width: number; height: number }
+    ) => {
       const vp = customVp ?? viewport;
       if (vp.width <= RULER_LEFT + 40 || vp.height <= RULER_TOP + 40) return;
 
       const box = computePlaneFitBox(targetPlane);
-      const padLeft = 64;
+      const padLeft = 96;
       const padRight =
-        vp.width >= 680 ? Math.min(330, Math.round(vp.width * 0.36)) : 68;
-      const padTop = 64;
-      const padBottom = 70;
+        vp.width >= 680 ? Math.min(320, Math.round(vp.width * 0.33)) : 64;
+      const padTop = 56;
+      const padBottom = 64;
 
       const usableLeft = RULER_LEFT + padLeft;
       const usableRight = Math.max(usableLeft + 120, vp.width - padRight);
@@ -479,10 +554,10 @@ export function Canvas2D(props: Canvas2DProps) {
     const topLeft = worldToScreen(box.minU, box.maxV, panX, panY, zoom);
     const bottomRight = worldToScreen(box.maxU, box.minV, panX, panY, zoom);
 
-    const safeLeft = RULER_LEFT + 16;
-    const safeRight = viewport.width - 16;
+    const safeLeft = RULER_LEFT + 96;
+    const safeRight = viewport.width - 24;
     const safeTop = RULER_TOP + 16;
-    const safeBottom = viewport.height - 16;
+    const safeBottom = viewport.height - 24;
 
     const boxW = Math.max(1, bottomRight.x - topLeft.x);
     const boxH = Math.max(1, bottomRight.y - topLeft.y);
@@ -508,6 +583,8 @@ export function Canvas2D(props: Canvas2DProps) {
     setPolyPoints([]);
     setActiveGuides([]);
     setInlineEdit(null);
+    setHoveredHandle(null);
+    setHoveredPartId(null);
   }, [tool]);
 
   // Focus & select inline dimension input on open
@@ -613,17 +690,18 @@ export function Canvas2D(props: Canvas2DProps) {
           finishPolygonDraft(polyPoints);
         }
       } else if (e.key === 'Escape') {
-        if (tool === 'draw-polygon') {
-          if (polyPoints.length > 0) {
-            e.preventDefault();
-            setPolyPoints([]);
-            setActiveGuides([]);
-          } else {
-            onToolChange?.('select');
-          }
+        if (tool === 'draw-polygon' && polyPoints.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPolyPoints([]);
+          setActiveGuides([]);
         } else if (dragState) {
+          e.preventDefault();
+          e.stopPropagation();
           setDragState(null);
           setActiveGuides([]);
+        } else if (tool !== 'select') {
+          onToolChange?.('select');
         }
       }
     };
@@ -640,11 +718,11 @@ export function Canvas2D(props: Canvas2DProps) {
       setAltPressed(false);
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
@@ -667,7 +745,7 @@ export function Canvas2D(props: Canvas2DProps) {
     [panX, panY, viewport.height, viewport.width, zoom]
   );
 
-  // Hit-test topmost visible part at world point
+  // Hit-test topmost visible part at world point (respecting transparent interior holes)
   const findTopmostPartAt = useCallback(
     (pt: WorldPoint2D): WoodPart | null => {
       for (let i = sortedVisibleParts.length - 1; i >= 0; i--) {
@@ -730,6 +808,23 @@ export function Canvas2D(props: Canvas2DProps) {
     [panX, panY, zoom]
   );
 
+  // Inline dimension commit
+  const commitInlineEdit = useCallback(() => {
+    if (!inlineEdit) return;
+    const targetPart = parts.find((p) => p.id === inlineEdit.partId);
+    if (targetPart && !targetPart.locked) {
+      const parsedMm = parseLengthInput(inlineEdit.value, unit);
+      if (parsedMm !== null && Number.isFinite(parsedMm) && parsedMm > 0) {
+        const clampedMm = Math.max(1, Math.round(parsedMm * 100) / 100);
+        const updated = setPartBounds2D(targetPart, plane, {
+          [inlineEdit.field]: clampedMm,
+        });
+        onUpdateParts([updated], true);
+      }
+    }
+    setInlineEdit(null);
+  }, [inlineEdit, onUpdateParts, parts, plane, unit]);
+
   // PointerDown handler
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (inlineEdit) {
@@ -766,7 +861,6 @@ export function Canvas2D(props: Canvas2DProps) {
       );
       const snappedPt: WorldPoint2D = { u: aligned.u, v: aligned.v };
 
-      // Check if clicking near start vertex to close polygon
       if (polyPoints.length >= 3) {
         const startScreen = worldToScreen(
           polyPoints[0].u,
@@ -783,7 +877,6 @@ export function Canvas2D(props: Canvas2DProps) {
         }
       }
 
-      // Double-click finishes polygon if >= 3 points exist
       if (e.detail >= 2 && polyPoints.length >= 3) {
         finishPolygonDraft(polyPoints);
         return;
@@ -839,10 +932,54 @@ export function Canvas2D(props: Canvas2DProps) {
       return;
     }
 
-    // 4) Select Tool: Check Polygon Vertex Handles first, then 8 Resize Handles, then Part body, else Marquee
+    // 4) Subtractive Rectangular Notch / Window Cutout Tool
+    if (tool === 'cut-rect') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const otherBoxes = sortedVisibleParts.map((p) => getPartBox2D(p, plane));
+      const aligned = computePointAlignment(
+        world,
+        otherBoxes,
+        snapMm,
+        snapThresholdMm
+      );
+      const startWorld = { u: aligned.u, v: aligned.v };
+      setActiveGuides(aligned.guides);
+      setDragState({
+        kind: 'cut-rect',
+        startWorld,
+        currentWorld: startWorld,
+        otherBoxes,
+        cursorScreen: screen,
+      });
+      return;
+    }
+
+    // 5) Subtractive Circular Drill / Hole Cutout Tool
+    if (tool === 'cut-hole') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const otherBoxes = sortedVisibleParts.map((p) => getPartBox2D(p, plane));
+      const aligned = computePointAlignment(
+        world,
+        otherBoxes,
+        snapMm,
+        snapThresholdMm
+      );
+      const centerWorld = { u: aligned.u, v: aligned.v };
+      setActiveGuides(aligned.guides);
+      setDragState({
+        kind: 'cut-hole',
+        centerWorld,
+        currentWorld: centerWorld,
+        radiusMm: DEFAULT_DRILL_RADIUS_MM,
+        isClickDefault: true,
+        cursorScreen: screen,
+      });
+      return;
+    }
+
+    // 6) Select Tool: Vertex Handles -> 8 Resize Handles -> Part Body -> Marquee
     if (tool === 'select') {
       if (singleSelectedPart && !singleSelectedPart.locked) {
-        // Check polygon vertex handles (radius 9px hit area)
         if (singlePolygonVertices.length >= 3) {
           for (let idx = 0; idx < singlePolygonVertices.length; idx++) {
             const vp = singlePolygonVertices[idx];
@@ -857,6 +994,7 @@ export function Canvas2D(props: Canvas2DProps) {
                 vertexIndex: idx,
                 origPart: singleSelectedPart,
                 origWorldPts: singlePolygonVertices,
+                origWorldHoles: getPartWorldHoles2D(singleSelectedPart, plane),
                 otherBoxes,
                 hasMoved: false,
                 latestPart: singleSelectedPart,
@@ -868,7 +1006,6 @@ export function Canvas2D(props: Canvas2DProps) {
           }
         }
 
-        // Check 8 Draw.io bounding-box resize handles (radius 9px hit area)
         if (singleSelectedBox && singleResizeHandles.length > 0) {
           for (const h of singleResizeHandles) {
             const hs = worldToScreen(h.u, h.v, panX, panY, zoom);
@@ -895,7 +1032,6 @@ export function Canvas2D(props: Canvas2DProps) {
         }
       }
 
-      // Check part body hit-test (topmost first)
       const hitPart = findTopmostPartAt(world);
       if (hitPart) {
         const additive = e.shiftKey;
@@ -962,23 +1098,26 @@ export function Canvas2D(props: Canvas2DProps) {
     const { screen, world } = getPointerCoords(e);
     const snapThresholdMm = 6 / zoom;
 
-    if (tool === 'draw-polygon') {
-      const allBoxes = sortedVisibleParts.map((p) => getPartBox2D(p, plane));
-      const aligned = computePointAlignment(
-        world,
-        allBoxes,
-        snapMm,
-        snapThresholdMm
-      );
-      setCursorWorld({ u: aligned.u, v: aligned.v });
-      setActiveGuides(aligned.guides);
-      return;
-    }
-
-    setCursorWorld(world);
-
     if (!dragState) {
-      // Hover detection for cursor feedback in select mode
+      if (
+        tool === 'draw-polygon' ||
+        tool === 'cut-hole' ||
+        tool === 'cut-rect'
+      ) {
+        const allBoxes = sortedVisibleParts.map((p) => getPartBox2D(p, plane));
+        const aligned = computePointAlignment(
+          world,
+          allBoxes,
+          snapMm,
+          snapThresholdMm
+        );
+        setCursorWorld({ u: aligned.u, v: aligned.v });
+        setActiveGuides(aligned.guides);
+        return;
+      }
+
+      setCursorWorld(world);
+
       if (tool === 'select') {
         let foundHandle: ResizeHandleId | null = null;
         if (singleSelectedPart && !singleSelectedPart.locked) {
@@ -1003,6 +1142,8 @@ export function Canvas2D(props: Canvas2DProps) {
       }
       return;
     }
+
+    setCursorWorld(world);
 
     if (dragState.kind === 'pan') {
       const dx = screen.x - dragState.startScreenX;
@@ -1111,11 +1252,15 @@ export function Canvas2D(props: Canvas2DProps) {
       );
 
       if (normalized) {
-        // Keep polygon shape during active vertex drag so handles stay live until release
+        const withHoles = preserveHolesOnVertexEdit(
+          normalized,
+          plane,
+          dragState.origWorldHoles
+        );
         const livePart: WoodPart =
-          normalized.shape === 'box'
+          withHoles.shape === 'box'
             ? {
-                ...normalized,
+                ...withHoles,
                 shape: 'polygon',
                 extrudePlane: plane,
                 points: prepareNormalizedPolygon(nextWorldPts)?.points ?? [
@@ -1125,7 +1270,7 @@ export function Canvas2D(props: Canvas2DProps) {
                   { u: 0, v: 1 },
                 ],
               }
-            : normalized;
+            : withHoles;
 
         setActiveGuides(aligned.guides);
         setDragState({
@@ -1140,7 +1285,7 @@ export function Canvas2D(props: Canvas2DProps) {
       return;
     }
 
-    if (dragState.kind === 'draw-shape') {
+    if (dragState.kind === 'draw-shape' || dragState.kind === 'cut-rect') {
       const aligned = computePointAlignment(
         world,
         dragState.otherBoxes,
@@ -1153,6 +1298,33 @@ export function Canvas2D(props: Canvas2DProps) {
         currentWorld: { u: aligned.u, v: aligned.v },
         cursorScreen: screen,
       });
+      return;
+    }
+
+    if (dragState.kind === 'cut-hole') {
+      const rawDist = Math.hypot(
+        world.u - dragState.centerWorld.u,
+        world.v - dragState.centerWorld.v
+      );
+      if (rawDist < 3) {
+        setDragState({
+          ...dragState,
+          currentWorld: world,
+          radiusMm: DEFAULT_DRILL_RADIUS_MM,
+          isClickDefault: true,
+          cursorScreen: screen,
+        });
+      } else {
+        const radiusSnap = snapMm > 0 ? snapMm / 2 : 1;
+        const snappedR = Math.max(1, snapValue(rawDist, radiusSnap));
+        setDragState({
+          ...dragState,
+          currentWorld: world,
+          radiusMm: snappedR,
+          isClickDefault: false,
+          cursorScreen: screen,
+        });
+      }
       return;
     }
 
@@ -1171,6 +1343,81 @@ export function Canvas2D(props: Canvas2DProps) {
       return;
     }
   };
+
+  // Live saw intersection preview calculations (with smart target rule)
+  const sawPreviewHits = useMemo(() => {
+    if (dragState?.kind !== 'saw') return [];
+    return resolveSawTargets({
+      sortedVisibleParts,
+      selectedSet,
+      plane,
+      startWorld: dragState.startWorld,
+      endWorld: dragState.currentWorld,
+      sawKerfMm,
+      getOutline: (p, pl) => getPartWorldOutline2D(p, pl, 36),
+      getHoles: getPartWorldHoles2D,
+      splitFn: splitPartByLine2D,
+    });
+  }, [dragState, plane, sawKerfMm, selectedSet, sortedVisibleParts]);
+
+  // Live rectangular notch / window preview calculations (with smart target rule)
+  const cutRectPreview = useMemo(() => {
+    if (dragState?.kind !== 'cut-rect') return null;
+    const u = Math.min(dragState.startWorld.u, dragState.currentWorld.u);
+    const v = Math.min(dragState.startWorld.v, dragState.currentWorld.v);
+    const uSpan = Math.abs(dragState.currentWorld.u - dragState.startWorld.u);
+    const vSpan = Math.abs(dragState.currentWorld.v - dragState.startWorld.v);
+    if (uSpan < 2 || vSpan < 2) {
+      return { u, v, uSpan, vSpan, cutter: null, hits: [] };
+    }
+    const cutter = createRectPolygon2D(u, v, uSpan, vSpan);
+    const hits = resolveCutTargets({
+      sortedVisibleParts,
+      selectedSet,
+      plane,
+      cutterWorld: cutter,
+      getOutline: (p, pl) => getPartWorldOutline2D(p, pl, 36),
+      getHoles: getPartWorldHoles2D,
+      cutFn: cutPartWithPolygon2D,
+    });
+    return { u, v, uSpan, vSpan, cutter, hits };
+  }, [dragState, plane, selectedSet, sortedVisibleParts]);
+
+  // Live circular drill / hole preview calculations (with smart target rule)
+  const cutHolePreview = useMemo(() => {
+    if (dragState?.kind !== 'cut-hole') return null;
+    const radiusMm = dragState.isClickDefault
+      ? DEFAULT_DRILL_RADIUS_MM
+      : dragState.radiusMm;
+    const cutter = createCirclePolygon2D(
+      dragState.centerWorld.u,
+      dragState.centerWorld.v,
+      radiusMm,
+      32
+    );
+    const hits = resolveCutTargets({
+      sortedVisibleParts,
+      selectedSet,
+      plane,
+      cutterWorld: cutter,
+      getOutline: (p, pl) => getPartWorldOutline2D(p, pl, 36),
+      getHoles: getPartWorldHoles2D,
+      cutFn: cutPartWithPolygon2D,
+    });
+    return { radiusMm, cutter, hits };
+  }, [dragState, plane, selectedSet, sortedVisibleParts]);
+
+  const cutTargetIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const h of sawPreviewHits) ids.add(h.part.id);
+    if (cutRectPreview) {
+      for (const h of cutRectPreview.hits) ids.add(h.part.id);
+    }
+    if (cutHolePreview) {
+      for (const h of cutHolePreview.hits) ids.add(h.part.id);
+    }
+    return ids;
+  }, [cutHolePreview, cutRectPreview, sawPreviewHits]);
 
   // PointerUp handler
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -1229,7 +1476,6 @@ export function Canvas2D(props: Canvas2DProps) {
         dragState.wasAlreadySelected &&
         selectedIds.length > 1
       ) {
-        // Single click without drag on one part of a multi-selection narrows to that part
         onSelectIds([dragState.clickedId]);
       }
       setDragState(null);
@@ -1251,12 +1497,18 @@ export function Canvas2D(props: Canvas2DProps) {
         const finalWorldPts = dragState.origWorldPts.map((pt, idx) =>
           idx === dragState.vertexIndex ? dragState.livePt : pt
         );
-        const committed =
-          normalizeWorldPolygonToPart(
-            dragState.origPart,
-            plane,
-            finalWorldPts
-          ) ?? dragState.latestPart;
+        const normalized = normalizeWorldPolygonToPart(
+          dragState.origPart,
+          plane,
+          finalWorldPts
+        );
+        const committed = normalized
+          ? preserveHolesOnVertexEdit(
+              normalized,
+              plane,
+              dragState.origWorldHoles
+            )
+          : dragState.latestPart;
         onUpdateParts([committed], true);
       }
       setDragState(null);
@@ -1287,7 +1539,6 @@ export function Canvas2D(props: Canvas2DProps) {
       let uSpan = rawMaxU - rawMinU;
       let vSpan = rawMaxV - rawMinV;
 
-      // Friendly default 120 x 80 mm board if accidental tiny click without drag!
       if (uSpan <= 4 || vSpan <= 4) {
         u = snapValue(dragState.startWorld.u, snapMm);
         v = snapValue(dragState.startWorld.v, snapMm);
@@ -1317,96 +1568,50 @@ export function Canvas2D(props: Canvas2DProps) {
     }
 
     if (dragState.kind === 'saw') {
-      const startPt = dragState.startWorld;
-      const endPt = dragState.currentWorld;
-      const cutLength = Math.hypot(endPt.u - startPt.u, endPt.v - startPt.v);
-
-      if (cutLength >= 2) {
-        const unlockedParts = sortedVisibleParts.filter((p) => !p.locked);
-        for (const part of unlockedParts) {
-          const box = getPartBox2D(part, plane);
-          if (!segmentIntersectsBox2D(startPt, endPt, box)) continue;
-          const splitResult = splitPartByLine2D(
-            part,
-            plane,
-            startPt,
-            endPt,
-            sawKerfMm
-          );
-          if (splitResult.length >= 2) {
-            onReplacePartWithParts(part.id, splitResult, 'Saw split part');
-          }
-        }
+      if (sawPreviewHits.length > 0) {
+        commitReplacementBatch(
+          sawPreviewHits.map((h) => ({
+            targetId: h.part.id,
+            replacements: h.pieces,
+          })),
+          'Saw split part'
+        );
       }
+      setDragState(null);
+      setActiveGuides([]);
+      return;
+    }
 
+    if (dragState.kind === 'cut-rect') {
+      if (cutRectPreview && cutRectPreview.hits.length > 0) {
+        commitReplacementBatch(
+          cutRectPreview.hits.map((h) => ({
+            targetId: h.part.id,
+            replacements: h.replacements,
+          })),
+          'Cut notch'
+        );
+      }
+      setDragState(null);
+      setActiveGuides([]);
+      return;
+    }
+
+    if (dragState.kind === 'cut-hole') {
+      if (cutHolePreview && cutHolePreview.hits.length > 0) {
+        commitReplacementBatch(
+          cutHolePreview.hits.map((h) => ({
+            targetId: h.part.id,
+            replacements: h.replacements,
+          })),
+          'Drill hole'
+        );
+      }
       setDragState(null);
       setActiveGuides([]);
       return;
     }
   };
-
-  // Inline dimension commit / cancel
-  const commitInlineEdit = useCallback(() => {
-    if (!inlineEdit) return;
-    const targetPart = parts.find((p) => p.id === inlineEdit.partId);
-    if (targetPart && !targetPart.locked) {
-      const parsedMm = parseLengthInput(inlineEdit.value, unit);
-      if (parsedMm !== null && Number.isFinite(parsedMm) && parsedMm > 0) {
-        const clampedMm = Math.max(1, Math.round(parsedMm * 100) / 100);
-        const updated = setPartBounds2D(targetPart, plane, {
-          [inlineEdit.field]: clampedMm,
-        });
-        onUpdateParts([updated], true);
-      }
-    }
-    setInlineEdit(null);
-  }, [inlineEdit, onUpdateParts, parts, plane, unit]);
-
-  // Live saw intersection preview calculations
-  const sawPreviewHits = useMemo(() => {
-    if (dragState?.kind !== 'saw') return [];
-    const { startWorld, currentWorld } = dragState;
-    if (
-      Math.hypot(currentWorld.u - startWorld.u, currentWorld.v - startWorld.v) <
-      2
-    ) {
-      return [];
-    }
-    const hits: Array<{ part: WoodPart; pieces: WoodPart[] }> = [];
-    for (const part of sortedVisibleParts) {
-      if (part.locked) continue;
-      const box = getPartBox2D(part, plane);
-      if (!segmentIntersectsBox2D(startWorld, currentWorld, box)) continue;
-      const pieces = splitPartByLine2D(
-        part,
-        plane,
-        startWorld,
-        currentWorld,
-        sawKerfMm
-      );
-      if (pieces.length >= 2) {
-        hits.push({ part, pieces });
-      }
-    }
-    return hits;
-  }, [dragState, plane, sawKerfMm, sortedVisibleParts]);
-
-  const sawPreviewIds = useMemo(
-    () => new Set(sawPreviewHits.map((h) => h.part.id)),
-    [sawPreviewHits]
-  );
-
-  // Ghost outline bounding box & hover check
-  const ghostSummary = useMemo(() => {
-    if (visibleGhostParts.length === 0) return null;
-    const boxes = visibleGhostParts.map((p) => getPartBox2D(p, plane));
-    const merged = mergeBoxes2D(boxes);
-    if (!merged) return null;
-    const isHovered =
-      cursorWorld !== null &&
-      visibleGhostParts.some((gp) => hitTestPart2D(gp, plane, cursorWorld));
-    return { box: merged, isHovered };
-  }, [cursorWorld, plane, visibleGhostParts]);
 
   // Cursor CSS class
   const cursorClass = useMemo(() => {
@@ -1431,28 +1636,16 @@ export function Canvas2D(props: Canvas2DProps) {
   );
   const dotStepPx = dotStepMm * zoom;
 
-  // Floor / Datum screen coordinates
   const originScreen = worldToScreen(0, 0, panX, panY, zoom);
 
-  // Helper to convert WorldPoint2D[] into SVG polygon points attribute
-  const toSvgPoints = useCallback(
-    (pts: WorldPoint2D[]): string =>
-      pts
-        .map((p) => {
-          const s = worldToScreen(p.u, p.v, panX, panY, zoom);
-          return `${s.x.toFixed(2)},${s.y.toFixed(2)}`;
-        })
-        .join(' '),
+  const mapWorldToScreen = useCallback(
+    (u: number, v: number) => worldToScreen(u, v, panX, panY, zoom),
     [panX, panY, zoom]
   );
 
-  // 3rd axis human-readable short label for thickness badge
-  const wShortLabel =
-    planeMeta.wDimKey === 'depth'
-      ? 'Depth'
-      : planeMeta.wDimKey === 'width'
-        ? 'Width'
-        : 'Height';
+  const bannerText = getToolBannerText(tool);
+  const isCutTool =
+    tool === 'split-saw' || tool === 'cut-rect' || tool === 'cut-hole';
 
   return (
     <div
@@ -1474,40 +1667,25 @@ export function Canvas2D(props: Canvas2DProps) {
         cursorWorld={cursorWorld}
       />
 
-      {/* Friendly Directional Edge Pills at 4 Sides of Viewport */}
-      <div className="wdg-edge-pill wdg-edge-pill-left">
-        ← {planeMeta.leftEdgeLabel}
-      </div>
-      <div className="wdg-edge-pill wdg-edge-pill-right">
-        {planeMeta.rightEdgeLabel} →
-      </div>
-      {tool === 'select' && (
-        <div className="wdg-edge-pill wdg-edge-pill-top">
-          ↑ {planeMeta.topEdgeLabel}
-        </div>
-      )}
-      <div className="wdg-edge-pill wdg-edge-pill-bottom">
-        ↓ {planeMeta.bottomEdgeLabel}
-      </div>
-
-      {/* Contextual Top Instruction Banners */}
-      {tool === 'draw-polygon' && (
-        <div className="wdg-tool-banner">
+      {/* Ultra-concise 1-sentence tool instruction pill */}
+      {bannerText && (
+        <div
+          className={`wdg-tool-banner ${
+            isCutTool ? 'cut-mode' : tool === 'draw-polygon' ? '' : 'draw-mode'
+          }`}
+        >
           <span className="wdg-tool-banner-dot" />
-          <span>
-            Click corners to draw custom shape • Click start point, double-click,
-            or press Enter to finish • Esc to cancel
-          </span>
-          {polyPoints.length >= 3 && (
+          <span>{bannerText}</span>
+          {tool === 'draw-polygon' && polyPoints.length >= 3 && (
             <button
               type="button"
               className="wdg-banner-btn primary"
               onClick={() => finishPolygonDraft(polyPoints)}
             >
-              Finish ({polyPoints.length} pts)
+              Finish ({polyPoints.length})
             </button>
           )}
-          {polyPoints.length > 0 && (
+          {tool === 'draw-polygon' && polyPoints.length > 0 && (
             <button
               type="button"
               className="wdg-banner-btn"
@@ -1516,26 +1694,6 @@ export function Canvas2D(props: Canvas2DProps) {
               Reset
             </button>
           )}
-        </div>
-      )}
-
-      {tool === 'split-saw' && (
-        <div className="wdg-tool-banner saw-mode">
-          <Scissors size={14} strokeWidth={2.3} />
-          <span>
-            Saw Tool: Drag a cut line across any piece to slice it into parts
-            (snaps to straight/45° cuts; hold Alt for free angle)
-          </span>
-        </div>
-      )}
-
-      {toolToPresetShape(tool) !== null && (
-        <div className="wdg-tool-banner draw-mode">
-          <span className="wdg-tool-banner-dot" />
-          <span>
-            Click and drag to sketch a {tool.replace('draw-', '')} in{' '}
-            {planeMeta.shortLabel} view (or click once for a 120 × 80 mm piece)
-          </span>
         </div>
       )}
 
@@ -1552,6 +1710,9 @@ export function Canvas2D(props: Canvas2DProps) {
             setCursorWorld(null);
             setHoveredHandle(null);
             setHoveredPartId(null);
+            if (polyPoints.length === 0) {
+              setActiveGuides([]);
+            }
           }
         }}
       >
@@ -1573,31 +1734,30 @@ export function Canvas2D(props: Canvas2DProps) {
           fill="url(#wdg-dot-grid)"
         />
 
-        {/* Datum Lines & Workbench Floor */}
+        {/* Calm Datum Lines & Workbench Floor (Zero Bulky Pills) */}
         {plane === 'front' || plane === 'side' ? (
           <g style={{ pointerEvents: 'none' }}>
-            {/* Subtle vertical u = 0 origin reference */}
-            {originScreen.x >= RULER_LEFT && originScreen.x <= viewport.width && (
-              <line
-                x1={originScreen.x}
-                y1={RULER_TOP}
-                x2={originScreen.x}
-                y2={viewport.height}
-                stroke="#D4C9B5"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-              />
-            )}
+            {originScreen.x >= RULER_LEFT &&
+              originScreen.x <= viewport.width && (
+                <line
+                  x1={originScreen.x}
+                  y1={RULER_TOP}
+                  x2={originScreen.x}
+                  y2={viewport.height}
+                  stroke="#DDD3C2"
+                  strokeWidth={1}
+                  strokeDasharray="4 4"
+                />
+              )}
 
-            {/* Workbench Floor (v = 0) with warm wood-hatch ticks underneath */}
-            {originScreen.y >= RULER_TOP - 20 &&
-              originScreen.y <= viewport.height + 20 && (
+            {originScreen.y >= RULER_TOP - 16 &&
+              originScreen.y <= viewport.height + 16 && (
                 <g>
                   <rect
                     x={RULER_LEFT}
                     y={originScreen.y}
                     width={Math.max(0, viewport.width - RULER_LEFT)}
-                    height={14}
+                    height={10}
                     fill="url(#wdg-floor-hatch)"
                   />
                   <line
@@ -1605,251 +1765,98 @@ export function Canvas2D(props: Canvas2DProps) {
                     y1={originScreen.y}
                     x2={viewport.width}
                     y2={originScreen.y}
-                    stroke="#8C6239"
-                    strokeWidth={2}
+                    stroke="#9A7B56"
+                    strokeWidth={1.5}
                   />
-                  {/* Friendly Workbench Floor (0) pill badge */}
-                  {(() => {
-                    const badgeX = Math.max(
-                      RULER_LEFT + 88,
-                      Math.min(viewport.width - 100, originScreen.x + 78)
-                    );
-                    return (
-                      <g transform={`translate(${badgeX}, ${originScreen.y + 16})`}>
-                        <rect
-                          x={-68}
-                          y={-10}
-                          width={136}
-                          height={20}
-                          rx={10}
-                          fill="#F3EADF"
-                          stroke="#A67C52"
-                          strokeWidth={1.2}
-                        />
-                        <text
-                          x={0}
-                          y={0.5}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fill="#5C3D1E"
-                          fontSize={10.5}
-                          fontWeight={700}
-                        >
-                          Workbench Floor (0)
-                        </text>
-                      </g>
-                    );
-                  })()}
+                  <text
+                    x={RULER_LEFT + 10}
+                    y={originScreen.y - 5}
+                    fill="#8A7B68"
+                    fontSize={10}
+                    fontWeight={500}
+                  >
+                    Floor 0
+                  </text>
                 </g>
               )}
           </g>
         ) : (
-          /* Top Plan View Datum Axes: Front Edge (v = 0) & Left Edge (u = 0) */
           <g style={{ pointerEvents: 'none' }}>
-            {originScreen.x >= RULER_LEFT && originScreen.x <= viewport.width && (
-              <g>
-                <line
-                  x1={originScreen.x}
-                  y1={RULER_TOP}
-                  x2={originScreen.x}
-                  y2={viewport.height}
-                  stroke="#B8AA92"
-                  strokeWidth={1.4}
-                  strokeDasharray="6 4"
-                />
-                <g
-                  transform={`translate(${originScreen.x + 48}, ${Math.max(
-                    RULER_TOP + 54,
-                    Math.min(viewport.height - 64, originScreen.y - 26)
-                  )})`}
-                >
-                  <rect
-                    x={-44}
-                    y={-9.5}
-                    width={88}
-                    height={19}
-                    rx={9.5}
-                    fill="#F3EFE6"
-                    stroke="#C4B69E"
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={0}
-                    y={0.5}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fill="#5F5445"
-                    fontSize={10}
-                    fontWeight={600}
-                  >
-                    Left Edge (0)
-                  </text>
-                </g>
-              </g>
-            )}
-            {originScreen.y >= RULER_TOP && originScreen.y <= viewport.height && (
-              <g>
-                <line
-                  x1={RULER_LEFT}
-                  y1={originScreen.y}
-                  x2={viewport.width}
-                  y2={originScreen.y}
-                  stroke="#B8AA92"
-                  strokeWidth={1.4}
-                  strokeDasharray="6 4"
-                />
-                <g
-                  transform={`translate(${Math.max(
-                    RULER_LEFT + 76,
-                    Math.min(viewport.width - 96, originScreen.x + 66)
-                  )}, ${originScreen.y + 15})`}
-                >
-                  <rect
-                    x={-48}
-                    y={-9.5}
-                    width={96}
-                    height={19}
-                    rx={9.5}
-                    fill="#F3EFE6"
-                    stroke="#C4B69E"
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={0}
-                    y={0.5}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fill="#5F5445"
-                    fontSize={10}
-                    fontWeight={600}
-                  >
-                    Front Edge (0)
-                  </text>
-                </g>
-              </g>
-            )}
-          </g>
-        )}
-
-        {/* Ghost Parts (Previous Stage / Reference Outlines) */}
-        {visibleGhostParts.length > 0 && (
-          <g style={{ pointerEvents: 'none' }}>
-            <g opacity={0.35}>
-              {visibleGhostParts.map((gp) => {
-                const outline = getPartWorldOutline2D(gp, plane, 32);
-                return (
-                  <polygon
-                    key={`ghost-${gp.id}`}
-                    points={toSvgPoints(outline)}
-                    fill="rgba(100, 116, 139, 0.08)"
-                    stroke="#475569"
-                    strokeWidth={1.6}
+            {originScreen.x >= RULER_LEFT &&
+              originScreen.x <= viewport.width && (
+                <g>
+                  <line
+                    x1={originScreen.x}
+                    y1={RULER_TOP}
+                    x2={originScreen.x}
+                    y2={viewport.height}
+                    stroke="#CEC3B0"
+                    strokeWidth={1.15}
                     strokeDasharray="5 4"
-                    strokeLinejoin="round"
                   />
-                );
-              })}
-            </g>
-            {ghostSummary &&
-              (() => {
-                const labelPos = worldToScreen(
-                  ghostSummary.box.minU,
-                  ghostSummary.box.maxV,
-                  panX,
-                  panY,
-                  zoom
-                );
-                return (
-                  <g
-                    transform={`translate(${labelPos.x + 62}, ${labelPos.y - 12})`}
-                    opacity={ghostSummary.isHovered ? 0.92 : 0.55}
+                  <text
+                    x={originScreen.x + 5}
+                    y={RULER_TOP + 13}
+                    fill="#8A7B68"
+                    fontSize={10}
+                    fontWeight={500}
                   >
-                    <rect
-                      x={-62}
-                      y={-9}
-                      width={124}
-                      height={18}
-                      rx={9}
-                      fill="#F1F5F9"
-                      stroke="#94A3B8"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={0}
-                      y={0.5}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill="#475569"
-                      fontSize={9.5}
-                      fontWeight={600}
-                    >
-                      Previous view outline
-                    </text>
-                  </g>
-                );
-              })()}
+                    Left 0
+                  </text>
+                </g>
+              )}
+            {originScreen.y >= RULER_TOP &&
+              originScreen.y <= viewport.height && (
+                <g>
+                  <line
+                    x1={RULER_LEFT}
+                    y1={originScreen.y}
+                    x2={viewport.width}
+                    y2={originScreen.y}
+                    stroke="#CEC3B0"
+                    strokeWidth={1.15}
+                    strokeDasharray="5 4"
+                  />
+                  <text
+                    x={RULER_LEFT + 10}
+                    y={originScreen.y - 5}
+                    fill="#8A7B68"
+                    fontSize={10}
+                    fontWeight={500}
+                  >
+                    Front 0
+                  </text>
+                </g>
+              )}
           </g>
         )}
 
-        {/* Active Visible Parts (Depth-Sorted Back-to-Front) */}
+        {/* Ghost Parts (Previous Stage Reference Outlines, supporting transparent holes) */}
+        {visibleGhostParts.length > 0 && (
+          <g opacity={0.34} style={{ pointerEvents: 'none' }}>
+            {visibleGhostParts.map((gp) => (
+              <path
+                key={`ghost-${gp.id}`}
+                d={getPartSvgPath2D(gp, plane, mapWorldToScreen)}
+                fillRule="evenodd"
+                fill="rgba(100, 116, 139, 0.08)"
+                stroke="#475569"
+                strokeWidth={1.5}
+                strokeDasharray="5 4"
+                strokeLinejoin="round"
+              />
+            ))}
+          </g>
+        )}
+
+        {/* Active Visible Craft Wood & Painted Parts (Depth-Sorted, Compound Paths with Holes) */}
         {sortedVisibleParts.map((part) => {
-          const outline = getPartWorldOutline2D(part, plane, 36);
-          const svgPts = toSvgPoints(outline);
+          const partPath = getPartSvgPath2D(part, plane, mapWorldToScreen);
           const preset = getTexturePreset(part.texture);
           const isSelected = selectedSet.has(part.id);
           const isHovered = hoveredPartId === part.id && !isSelected;
-          const isSawTarget = sawPreviewIds.has(part.id);
-
+          const isCutTarget = cutTargetIds.has(part.id);
           const b = getPartBounds2D(part, plane);
-          const screenW = b.uSpan * zoom;
-          const screenH = b.vSpan * zoom;
-          // Compute signed/unsigned shoelace area to detect thin diagonal strips (e.g. sloped roof boards)
-          let polyArea2 = 0;
-          for (let i = 0; i < outline.length; i++) {
-            const p1 = outline[i];
-            const p2 = outline[(i + 1) % outline.length];
-            polyArea2 += p1.u * p2.v - p2.u * p1.v;
-          }
-          const fillRatio =
-            Math.abs(polyArea2) * 0.5 / Math.max(1, b.uSpan * b.vSpan);
-          const showLabel =
-            fillRatio >= 0.46 && screenW > 64 && screenH > 30;
-          const showDimsInPart =
-            fillRatio >= 0.55 && screenW > 84 && screenH > 46;
-          const clipPathId = `wdg-part-clip-${part.id}`;
-
-          const centroidWorld = computePolygonCentroid(outline);
-          const centroidScreen = worldToScreen(
-            centroidWorld.u,
-            centroidWorld.v,
-            panX,
-            panY,
-            zoom
-          );
-
-          const isDarkFill =
-            part.texture === 'dark-wood' || part.texture === 'streaky-black';
-          const textPrimary = isDarkFill ? '#FAF7F0' : '#1E1B18';
-          const textSecondary = isDarkFill
-            ? 'rgba(250, 247, 240, 0.86)'
-            : 'rgba(30, 27, 24, 0.78)';
-          const textHalo = isDarkFill
-            ? 'rgba(24, 18, 12, 0.72)'
-            : 'rgba(255, 252, 246, 0.82)';
-
-          const effectiveTextWidth = screenW * Math.min(1, fillRatio + 0.2);
-          const maxChars = Math.max(
-            4,
-            Math.floor((effectiveTextWidth - 16) / 6.8)
-          );
-          const displayName =
-            part.name.length > maxChars
-              ? `${part.name.slice(0, Math.max(3, maxChars - 1))}…`
-              : part.name;
-          const dimText = `${formatLength(b.uSpan, unit, false)} × ${formatLength(
-            b.vSpan,
-            unit
-          )}`;
 
           const topRightScreen = worldToScreen(
             b.u + b.uSpan,
@@ -1861,63 +1868,59 @@ export function Canvas2D(props: Canvas2DProps) {
 
           return (
             <g key={part.id} data-part-id={part.id}>
-              {showLabel && (
-                <clipPath id={clipPathId}>
-                  <polygon points={svgPts} />
-                </clipPath>
-              )}
-
-              {/* Craft Textured Shape Polygon */}
-              <polygon
-                points={svgPts}
+              {/* Clean Wood / Paint Textured Piece with Transparent Interior Holes */}
+              <path
+                d={partPath}
+                fillRule="evenodd"
                 fill={`url(#${getTexturePatternId(part.texture)})`}
                 stroke={preset.borderHex}
-                strokeWidth={1.75}
+                strokeWidth={1.65}
                 strokeLinejoin="round"
               />
 
-              {/* Hover highlight */}
+              {/* Hover Halo */}
               {isHovered && (
-                <polygon
-                  points={svgPts}
+                <path
+                  d={partPath}
                   fill="none"
                   stroke="#3B82F6"
                   strokeWidth={2}
-                  strokeOpacity={0.65}
+                  strokeOpacity={0.72}
                   strokeLinejoin="round"
                   style={{ pointerEvents: 'none' }}
                 />
               )}
 
-              {/* Saw Target Highlight */}
-              {isSawTarget && (
-                <polygon
-                  points={svgPts}
+              {/* Cut / Saw Target Coral-Red Highlight */}
+              {isCutTarget && (
+                <path
+                  d={partPath}
+                  fillRule="evenodd"
                   fill="rgba(220, 38, 38, 0.12)"
                   stroke="#DC2626"
-                  strokeWidth={2.5}
+                  strokeWidth={2.3}
                   strokeDasharray="5 3"
                   strokeLinejoin="round"
                   style={{ pointerEvents: 'none' }}
                 />
               )}
 
-              {/* Selected Draw.io Halo */}
+              {/* Selected Crisp Halo */}
               {isSelected && (
                 <>
-                  <polygon
-                    points={svgPts}
+                  <path
+                    d={partPath}
                     fill="none"
-                    stroke="rgba(255, 255, 255, 0.88)"
-                    strokeWidth={4.2}
+                    stroke="rgba(255, 255, 255, 0.9)"
+                    strokeWidth={4}
                     strokeLinejoin="round"
                     style={{ pointerEvents: 'none' }}
                   />
-                  <polygon
-                    points={svgPts}
+                  <path
+                    d={partPath}
                     fill="none"
                     stroke={part.locked ? '#64748B' : '#1D4ED8'}
-                    strokeWidth={2.2}
+                    strokeWidth={2.1}
                     strokeDasharray={part.locked ? '5 3' : undefined}
                     strokeLinejoin="round"
                     style={{ pointerEvents: 'none' }}
@@ -1925,51 +1928,7 @@ export function Canvas2D(props: Canvas2DProps) {
                 </>
               )}
 
-              {/* Part Name & uSpan × vSpan clipped strictly inside part */}
-              {showLabel && (
-                <g
-                  clipPath={`url(#${clipPathId})`}
-                  style={{ pointerEvents: 'none' }}
-                >
-                  <g
-                    transform={`translate(${centroidScreen.x}, ${centroidScreen.y})`}
-                  >
-                    <text
-                      x={0}
-                      y={showDimsInPart ? -6 : 0.5}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fill={textPrimary}
-                      stroke={textHalo}
-                      strokeWidth={3}
-                      paintOrder="stroke"
-                      fontSize={11}
-                      fontWeight={700}
-                    >
-                      {displayName}
-                    </text>
-                    {showDimsInPart && (
-                      <text
-                        x={0}
-                        y={8.5}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fill={textSecondary}
-                        stroke={textHalo}
-                        strokeWidth={2.6}
-                        paintOrder="stroke"
-                        fontFamily="'JetBrains Mono', monospace"
-                        fontSize={9.5}
-                        fontWeight={600}
-                      >
-                        {dimText}
-                      </text>
-                    )}
-                  </g>
-                </g>
-              )}
-
-              {/* Subtle Lock Badge if locked and selected/hovered */}
+              {/* Subtle Lock Badge only when locked and hovered/selected */}
               {part.locked && (isSelected || isHovered) && (
                 <g
                   transform={`translate(${topRightScreen.x - 11}, ${
@@ -2003,7 +1962,46 @@ export function Canvas2D(props: Canvas2DProps) {
           );
         })}
 
-        {/* Smart Draw.io Terracotta Alignment Guides */}
+        {/* Subtle Floating Tag for Currently Hovered Unselected Piece */}
+        {tool === 'select' &&
+          !dragState &&
+          hoveredPart &&
+          !selectedSet.has(hoveredPart.id) &&
+          (() => {
+            const hb = getPartBounds2D(hoveredPart, plane);
+            const topLeft = worldToScreen(
+              hb.u,
+              hb.v + hb.vSpan,
+              panX,
+              panY,
+              zoom
+            );
+            const label = `${hoveredPart.name} · ${formatLength(
+              hb.uSpan,
+              unit,
+              false
+            )} × ${formatLength(hb.vSpan, unit)}`;
+            const approxHalfW = Math.max(40, label.length * 3.1 + 10);
+            const tagX = Math.max(
+              RULER_LEFT + 76 + approxHalfW,
+              Math.min(viewport.width - approxHalfW - 14, topLeft.x + approxHalfW)
+            );
+            const tagY =
+              topLeft.y - 16 >= RULER_TOP + 14
+                ? topLeft.y - 14
+                : Math.min(viewport.height - 54, topLeft.y + 16);
+
+            return renderSvgPill(tagX, tagY, label, {
+              bg: 'rgba(255, 253, 248, 0.96)',
+              border: '#D5CCB8',
+              color: '#2B241D',
+              fontSize: 10.5,
+              fontFamily: "'Plus Jakarta Sans', sans-serif",
+              fontWeight: 600,
+            });
+          })()}
+
+        {/* Smart Terracotta Alignment Guides */}
         {activeGuides.map((g, idx) => {
           if (g.axis === 'u') {
             const p1 = worldToScreen(g.pos, g.from, panX, panY, zoom);
@@ -2016,11 +2014,11 @@ export function Canvas2D(props: Canvas2DProps) {
                   x2={p2.x}
                   y2={p2.y}
                   stroke="#C85A32"
-                  strokeWidth={1.5}
+                  strokeWidth={1.35}
                   strokeDasharray="5 3"
                 />
-                <circle cx={p1.x} cy={p1.y} r={2.5} fill="#C85A32" />
-                <circle cx={p2.x} cy={p2.y} r={2.5} fill="#C85A32" />
+                <circle cx={p1.x} cy={p1.y} r={2.2} fill="#C85A32" />
+                <circle cx={p2.x} cy={p2.y} r={2.2} fill="#C85A32" />
               </g>
             );
           }
@@ -2034,16 +2032,16 @@ export function Canvas2D(props: Canvas2DProps) {
                 x2={p2.x}
                 y2={p2.y}
                 stroke="#C85A32"
-                strokeWidth={1.5}
+                strokeWidth={1.35}
                 strokeDasharray="5 3"
               />
-              <circle cx={p1.x} cy={p1.y} r={2.5} fill="#C85A32" />
-              <circle cx={p2.x} cy={p2.y} r={2.5} fill="#C85A32" />
+              <circle cx={p1.x} cy={p1.y} r={2.2} fill="#C85A32" />
+              <circle cx={p2.x} cy={p2.y} r={2.2} fill="#C85A32" />
             </g>
           );
         })}
 
-        {/* Single-Selected Part Controls: Bounding Box, 8 Resize Handles, Vertex Handles & 3 Clickable Dimension Badges */}
+        {/* Single-Selected Part: Architectural Dimension Callouts + 8 Resize Handles + Polygon Vertex Handles */}
         {tool === 'select' &&
           singleSelectedPart &&
           singleSelectedBox &&
@@ -2070,21 +2068,22 @@ export function Canvas2D(props: Canvas2DProps) {
             const midX = (leftX + rightX) / 2;
             const midY = (topY + bottomY) / 2;
 
-            const flipHorizBelow = topY - 30 < RULER_TOP + 22;
-            const horizDimY = flipHorizBelow ? bottomY + 26 : topY - 26;
+            const flipHorizBelow = topY - 28 < RULER_TOP + 18;
+            const horizDimY = flipHorizBelow ? bottomY + 24 : topY - 24;
 
-            const flipVertLeft = rightX + 86 > viewport.width - 12;
+            const flipVertLeft = rightX + 82 > viewport.width - 12;
             const vertDimX = flipVertLeft
-              ? Math.max(RULER_LEFT + 44, leftX - 38)
-              : rightX + 38;
+              ? Math.max(RULER_LEFT + 82, leftX - 36)
+              : rightX + 36;
 
+            const wShortLabel = planeMeta.wShort;
             const wTagX = Math.max(
-              RULER_LEFT + 62,
-              Math.min(viewport.width - 80, leftX + 46)
+              RULER_LEFT + 84,
+              Math.min(viewport.width - 80, midX)
             );
             const wTagY = Math.min(
-              viewport.height - 52,
-              flipHorizBelow ? bottomY + 54 : bottomY + 25
+              viewport.height - 54,
+              flipHorizBelow ? bottomY + 52 : bottomY + 24
             );
 
             const openEditor = (
@@ -2110,7 +2109,7 @@ export function Canvas2D(props: Canvas2DProps) {
 
             return (
               <g>
-                {/* Dashed bounding-box frame for non-rectangular shapes */}
+                {/* Subtle dashed AABB frame for non-rectangular shapes */}
                 {singleSelectedPart.shape !== 'box' && (
                   <rect
                     x={leftX}
@@ -2121,31 +2120,31 @@ export function Canvas2D(props: Canvas2DProps) {
                     stroke="#3B82F6"
                     strokeWidth={1}
                     strokeDasharray="3 3"
-                    strokeOpacity={0.7}
+                    strokeOpacity={0.65}
                     style={{ pointerEvents: 'none' }}
                   />
                 )}
 
-                {/* Clickable On-Canvas Dimension Badges (shown when not actively dragging) */}
+                {/* Crisp Architectural Dimension Callouts (only when 1 piece selected & idle) */}
                 {!dragState && (
                   <g>
-                    {/* 1. Horizontal uSpan Dimension Line + Clickable Pill */}
+                    {/* 1. Horizontal (uSpan) Architectural Callout */}
                     <g>
                       <line
                         x1={leftX}
-                        y1={flipHorizBelow ? bottomY + 5 : topY - 5}
+                        y1={flipHorizBelow ? bottomY + 4 : topY - 4}
                         x2={leftX}
                         y2={horizDimY + (flipHorizBelow ? 5 : -5)}
-                        stroke="#64748B"
+                        stroke="#94A3B8"
                         strokeWidth={1}
                         style={{ pointerEvents: 'none' }}
                       />
                       <line
                         x1={rightX}
-                        y1={flipHorizBelow ? bottomY + 5 : topY - 5}
+                        y1={flipHorizBelow ? bottomY + 4 : topY - 4}
                         x2={rightX}
                         y2={horizDimY + (flipHorizBelow ? 5 : -5)}
-                        stroke="#64748B"
+                        stroke="#94A3B8"
                         strokeWidth={1}
                         style={{ pointerEvents: 'none' }}
                       />
@@ -2154,8 +2153,8 @@ export function Canvas2D(props: Canvas2DProps) {
                         y1={horizDimY}
                         x2={rightX}
                         y2={horizDimY}
-                        stroke="#475569"
-                        strokeWidth={1.2}
+                        stroke="#64748B"
+                        strokeWidth={1.15}
                         style={{ pointerEvents: 'none' }}
                       />
                       {renderSvgPill(
@@ -2168,8 +2167,8 @@ export function Canvas2D(props: Canvas2DProps) {
                           color: '#0F172A',
                           interactive: !singleSelectedPart.locked,
                           title: singleSelectedPart.locked
-                            ? 'Part is locked'
-                            : `Click to edit ${planeMeta.uDimKey}`,
+                            ? 'Piece is locked'
+                            : `Click to edit ${planeMeta.uShort.toLowerCase()}`,
                           onPointerDown: (ev) =>
                             openEditor(
                               ev,
@@ -2183,23 +2182,23 @@ export function Canvas2D(props: Canvas2DProps) {
                       )}
                     </g>
 
-                    {/* 2. Vertical vSpan Dimension Line + Clickable Pill */}
+                    {/* 2. Vertical (vSpan) Architectural Callout */}
                     <g>
                       <line
-                        x1={flipVertLeft ? leftX - 5 : rightX + 5}
+                        x1={flipVertLeft ? leftX - 4 : rightX + 4}
                         y1={topY}
                         x2={vertDimX + (flipVertLeft ? -5 : 5)}
                         y2={topY}
-                        stroke="#64748B"
+                        stroke="#94A3B8"
                         strokeWidth={1}
                         style={{ pointerEvents: 'none' }}
                       />
                       <line
-                        x1={flipVertLeft ? leftX - 5 : rightX + 5}
+                        x1={flipVertLeft ? leftX - 4 : rightX + 4}
                         y1={bottomY}
                         x2={vertDimX + (flipVertLeft ? -5 : 5)}
                         y2={bottomY}
-                        stroke="#64748B"
+                        stroke="#94A3B8"
                         strokeWidth={1}
                         style={{ pointerEvents: 'none' }}
                       />
@@ -2208,8 +2207,8 @@ export function Canvas2D(props: Canvas2DProps) {
                         y1={topY}
                         x2={vertDimX}
                         y2={bottomY}
-                        stroke="#475569"
-                        strokeWidth={1.2}
+                        stroke="#64748B"
+                        strokeWidth={1.15}
                         style={{ pointerEvents: 'none' }}
                       />
                       {renderSvgPill(
@@ -2222,8 +2221,8 @@ export function Canvas2D(props: Canvas2DProps) {
                           color: '#0F172A',
                           interactive: !singleSelectedPart.locked,
                           title: singleSelectedPart.locked
-                            ? 'Part is locked'
-                            : `Click to edit ${planeMeta.vDimKey}`,
+                            ? 'Piece is locked'
+                            : `Click to edit ${planeMeta.vShort.toLowerCase()}`,
                           onPointerDown: (ev) =>
                             openEditor(
                               ev,
@@ -2237,19 +2236,19 @@ export function Canvas2D(props: Canvas2DProps) {
                       )}
                     </g>
 
-                    {/* 3. 3rd-Dimension Thickness Tag at Bottom-Left Corner */}
+                    {/* 3. Clickable 3rd-Dimension (Depth/Thickness) Tag */}
                     {renderSvgPill(
                       wTagX,
                       wTagY,
                       `${wShortLabel}: ${formatLength(b.wSpan, unit)}`,
                       {
-                        bg: '#F8F4EC',
-                        border: '#B8A890',
+                        bg: '#FAF6EE',
+                        border: '#C4B59D',
                         color: '#3F352A',
                         fontSize: 10.5,
                         interactive: !singleSelectedPart.locked,
                         title: singleSelectedPart.locked
-                          ? 'Part is locked'
+                          ? 'Piece is locked'
                           : `Click to edit ${wShortLabel.toLowerCase()}`,
                         onPointerDown: (ev) =>
                           openEditor(
@@ -2265,7 +2264,7 @@ export function Canvas2D(props: Canvas2DProps) {
                   </g>
                 )}
 
-                {/* 8 Draw.io Square Resize Handles */}
+                {/* 8 Square Resize Handles */}
                 {singleResizeHandles.map((h) => {
                   const hs = worldToScreen(h.u, h.v, panX, panY, zoom);
                   const isActive =
@@ -2289,7 +2288,7 @@ export function Canvas2D(props: Canvas2DProps) {
                   );
                 })}
 
-                {/* Polygon Vertex Handles (amber diamonds/circles) */}
+                {/* Outer Polygon Vertex Handles */}
                 {singlePolygonVertices.map((vp, idx) => {
                   const vs = worldToScreen(vp.u, vp.v, panX, panY, zoom);
                   const isActive =
@@ -2368,9 +2367,9 @@ export function Canvas2D(props: Canvas2DProps) {
                 y={y}
                 width={w}
                 height={h}
-                fill="rgba(29, 78, 216, 0.09)"
+                fill="rgba(29, 78, 216, 0.08)"
                 stroke="#1D4ED8"
-                strokeWidth={1.4}
+                strokeWidth={1.35}
                 strokeDasharray="5 3"
                 style={{ pointerEvents: 'none' }}
               />
@@ -2404,8 +2403,8 @@ export function Canvas2D(props: Canvas2DProps) {
             );
             return (
               <g style={{ pointerEvents: 'none' }}>
-                <polygon
-                  points={toSvgPoints(previewPts)}
+                <path
+                  d={ringsToSvgPath([previewPts], panX, panY, zoom)}
                   fill={preset.baseHex}
                   fillOpacity={0.58}
                   stroke="#1D4ED8"
@@ -2438,17 +2437,20 @@ export function Canvas2D(props: Canvas2DProps) {
         {/* Custom Polygon Draft Vertices & Rubberband Segment */}
         {tool === 'draw-polygon' && polyPoints.length > 0 && (
           <g style={{ pointerEvents: 'none' }}>
-            {/* Closed preview fill if >= 2 placed vertices + cursor */}
             {polyPoints.length >= 2 && cursorWorld && (
-              <polygon
-                points={toSvgPoints([...polyPoints, cursorWorld])}
+              <path
+                d={ringsToSvgPath(
+                  [[...polyPoints, cursorWorld]],
+                  panX,
+                  panY,
+                  zoom
+                )}
                 fill={getTexturePreset(defaultTexture).baseHex}
                 fillOpacity={0.35}
                 stroke="none"
               />
             )}
 
-            {/* Placed edges */}
             {polyPoints.slice(0, -1).map((pt, idx) => {
               const next = polyPoints[idx + 1];
               const s1 = worldToScreen(pt.u, pt.v, panX, panY, zoom);
@@ -2466,7 +2468,6 @@ export function Canvas2D(props: Canvas2DProps) {
               );
             })}
 
-            {/* Live rubberband segment from last placed vertex to cursor */}
             {cursorWorld &&
               (() => {
                 const last = polyPoints[polyPoints.length - 1];
@@ -2509,7 +2510,6 @@ export function Canvas2D(props: Canvas2DProps) {
                 );
               })()}
 
-            {/* Placed vertex markers (start point highlighted to close shape!) */}
             {polyPoints.map((pt, idx) => {
               const s = worldToScreen(pt.u, pt.v, panX, panY, zoom);
               const isStart = idx === 0;
@@ -2553,6 +2553,173 @@ export function Canvas2D(props: Canvas2DProps) {
           </g>
         )}
 
+        {/* Subtractive Rectangular Cutout / Notch Live Preview */}
+        {dragState?.kind === 'cut-rect' &&
+          cutRectPreview &&
+          (() => {
+            const topLeft = worldToScreen(
+              cutRectPreview.u,
+              cutRectPreview.v + cutRectPreview.vSpan,
+              panX,
+              panY,
+              zoom
+            );
+            const bottomRight = worldToScreen(
+              cutRectPreview.u + cutRectPreview.uSpan,
+              cutRectPreview.v,
+              panX,
+              panY,
+              zoom
+            );
+            const rectW = Math.max(1, bottomRight.x - topLeft.x);
+            const rectH = Math.max(1, bottomRight.y - topLeft.y);
+            const hasTargets = cutRectPreview.hits.length > 0;
+
+            return (
+              <g style={{ pointerEvents: 'none' }}>
+                <rect
+                  x={topLeft.x}
+                  y={topLeft.y}
+                  width={rectW}
+                  height={rectH}
+                  fill="rgba(220, 38, 38, 0.12)"
+                  stroke="#DC2626"
+                  strokeWidth={2}
+                  strokeDasharray="5 3"
+                />
+                {renderSvgPill(
+                  dragState.cursorScreen.x + 14,
+                  Math.max(RULER_TOP + 20, dragState.cursorScreen.y - 22),
+                  `Cut ${formatLength(
+                    cutRectPreview.uSpan,
+                    unit,
+                    false
+                  )} × ${formatLength(cutRectPreview.vSpan, unit)}`,
+                  {
+                    bg: hasTargets ? '#DC2626' : '#334155',
+                    border: hasTargets ? '#991B1B' : '#1E293B',
+                    color: '#FFFFFF',
+                    fontSize: 10.5,
+                  }
+                )}
+              </g>
+            );
+          })()}
+
+        {/* Subtractive Drill / Circular Hole Hover Sight (before click) */}
+        {tool === 'cut-hole' &&
+          !dragState &&
+          cursorWorld &&
+          (() => {
+            const cs = worldToScreen(
+              cursorWorld.u,
+              cursorWorld.v,
+              panX,
+              panY,
+              zoom
+            );
+            const defaultPx = DEFAULT_DRILL_RADIUS_MM * zoom;
+            return (
+              <g style={{ pointerEvents: 'none' }} opacity={0.55}>
+                <circle
+                  cx={cs.x}
+                  cy={cs.y}
+                  r={Math.max(3, defaultPx)}
+                  fill="none"
+                  stroke="#DC2626"
+                  strokeWidth={1.3}
+                  strokeDasharray="4 4"
+                />
+                <line
+                  x1={cs.x - 5}
+                  y1={cs.y}
+                  x2={cs.x + 5}
+                  y2={cs.y}
+                  stroke="#DC2626"
+                  strokeWidth={1.3}
+                />
+                <line
+                  x1={cs.x}
+                  y1={cs.y - 5}
+                  x2={cs.x}
+                  y2={cs.y + 5}
+                  stroke="#DC2626"
+                  strokeWidth={1.3}
+                />
+              </g>
+            );
+          })()}
+
+        {/* Subtractive Drill / Circular Hole Live Drag Preview */}
+        {dragState?.kind === 'cut-hole' &&
+          cutHolePreview &&
+          (() => {
+            const centerScreen = worldToScreen(
+              dragState.centerWorld.u,
+              dragState.centerWorld.v,
+              panX,
+              panY,
+              zoom
+            );
+            const rPx = Math.max(2, cutHolePreview.radiusMm * zoom);
+            const hasTargets = cutHolePreview.hits.length > 0;
+
+            return (
+              <g style={{ pointerEvents: 'none' }}>
+                <circle
+                  cx={centerScreen.x}
+                  cy={centerScreen.y}
+                  r={rPx}
+                  fill="rgba(220, 38, 38, 0.12)"
+                  stroke="#DC2626"
+                  strokeWidth={2}
+                  strokeDasharray="5 3"
+                />
+                {/* Center Crosshair */}
+                <line
+                  x1={centerScreen.x - 6}
+                  y1={centerScreen.y}
+                  x2={centerScreen.x + 6}
+                  y2={centerScreen.y}
+                  stroke="#DC2626"
+                  strokeWidth={1.6}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={centerScreen.x}
+                  y1={centerScreen.y - 6}
+                  x2={centerScreen.x}
+                  y2={centerScreen.y + 6}
+                  stroke="#DC2626"
+                  strokeWidth={1.6}
+                  strokeLinecap="round"
+                />
+                {!dragState.isClickDefault && (
+                  <line
+                    x1={centerScreen.x}
+                    y1={centerScreen.y}
+                    x2={dragState.cursorScreen.x}
+                    y2={dragState.cursorScreen.y}
+                    stroke="#DC2626"
+                    strokeWidth={1.2}
+                    strokeDasharray="3 3"
+                  />
+                )}
+                {renderSvgPill(
+                  dragState.cursorScreen.x + 14,
+                  Math.max(RULER_TOP + 20, dragState.cursorScreen.y - 22),
+                  `Drill Ø ${formatLength(cutHolePreview.radiusMm * 2, unit)}`,
+                  {
+                    bg: hasTargets ? '#DC2626' : '#334155',
+                    border: hasTargets ? '#991B1B' : '#1E293B',
+                    color: '#FFFFFF',
+                    fontSize: 10.5,
+                  }
+                )}
+              </g>
+            );
+          })()}
+
         {/* Interactive Saw / Split Tool Live Cut Line & Resulting Piece Measurements */}
         {dragState?.kind === 'saw' &&
           (() => {
@@ -2578,7 +2745,6 @@ export function Canvas2D(props: Canvas2DProps) {
 
             return (
               <g style={{ pointerEvents: 'none' }}>
-                {/* Resulting split halves preview outlines & live width/height pills */}
                 {sawPreviewHits.map(({ part, pieces }) => (
                   <g key={`saw-hit-${part.id}`}>
                     {pieces.map((piece, pIdx) => {
@@ -2588,8 +2754,13 @@ export function Canvas2D(props: Canvas2DProps) {
                       const cs = worldToScreen(c.u, c.v, panX, panY, zoom);
                       return (
                         <g key={`saw-piece-${part.id}-${pIdx}`}>
-                          <polygon
-                            points={toSvgPoints(outline)}
+                          <path
+                            d={getPartSvgPath2D(
+                              piece,
+                              plane,
+                              mapWorldToScreen
+                            )}
+                            fillRule="evenodd"
                             fill="none"
                             stroke="#DC2626"
                             strokeWidth={1.6}
@@ -2616,7 +2787,6 @@ export function Canvas2D(props: Canvas2DProps) {
                   </g>
                 ))}
 
-                {/* Vivid Saw Cut Line */}
                 <line
                   x1={s1.x}
                   y1={s1.y}
@@ -2632,14 +2802,14 @@ export function Canvas2D(props: Canvas2DProps) {
                   x2={s2.x}
                   y2={s2.y}
                   stroke="#DC2626"
-                  strokeWidth={2.4}
+                  strokeWidth={2.3}
                   strokeDasharray="8 5"
                   strokeLinecap="round"
                 />
                 <circle
                   cx={s1.x}
                   cy={s1.y}
-                  r={4.5}
+                  r={4.2}
                   fill="#FFFFFF"
                   stroke="#DC2626"
                   strokeWidth={2}
@@ -2647,21 +2817,20 @@ export function Canvas2D(props: Canvas2DProps) {
                 <circle
                   cx={s2.x}
                   cy={s2.y}
-                  r={4.5}
+                  r={4.2}
                   fill="#DC2626"
                   stroke="#FFFFFF"
                   strokeWidth={1.5}
                 />
 
-                {/* Saw Status Badge near cursor */}
                 {renderSvgPill(
                   dragState.cursorScreen.x + 14,
                   Math.max(RULER_TOP + 20, dragState.cursorScreen.y - 24),
                   sawPreviewHits.length > 0
                     ? `Slice ${sawPreviewHits.length} ${
-                        sawPreviewHits.length === 1 ? 'part' : 'parts'
-                      } • ${angleDeg}°`
-                    : `Saw line • ${angleDeg}°`,
+                        sawPreviewHits.length === 1 ? 'piece' : 'pieces'
+                      } · ${angleDeg}°`
+                    : `Saw · ${angleDeg}°`,
                   {
                     bg: sawPreviewHits.length > 0 ? '#DC2626' : '#334155',
                     border: sawPreviewHits.length > 0 ? '#991B1B' : '#1E293B',
@@ -2713,59 +2882,61 @@ export function Canvas2D(props: Canvas2DProps) {
         </div>
       )}
 
-      {/* Floating Bottom-Left Zoom Controls */}
-      <div className="wdg-zoom-bar" role="toolbar" aria-label="Canvas zoom controls">
-        <button
-          id="canvas-zoom-out"
-          type="button"
-          className="wdg-zoom-btn"
-          title="Zoom out"
-          onClick={() => zoomAroundCenter(zoom / 1.25)}
+      {/* Minimal Bottom-Left HUD: Zoom Pill + 2-Axis Micro-Legend */}
+      <div className="wdg-bottom-hud">
+        <div
+          className="wdg-zoom-bar"
+          role="toolbar"
+          aria-label="Canvas zoom controls"
         >
-          <Minus size={14} strokeWidth={2.3} />
-        </button>
-        <button
-          id="canvas-zoom-reset"
-          type="button"
-          className="wdg-zoom-btn mono"
-          title="Reset zoom to 100%"
-          onClick={() => zoomAroundCenter(1)}
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          id="canvas-zoom-in"
-          type="button"
-          className="wdg-zoom-btn"
-          title="Zoom in"
-          onClick={() => zoomAroundCenter(zoom * 1.25)}
-        >
-          <Plus size={14} strokeWidth={2.3} />
-        </button>
-        <div className="wdg-zoom-divider" />
-        <button
-          id="canvas-zoom-fit"
-          type="button"
-          className="wdg-zoom-btn"
-          title="Fit all parts in view"
-          onClick={() => fitAll(plane)}
-        >
-          <Maximize2 size={13} strokeWidth={2.2} />
-          <span>Fit All</span>
-        </button>
-      </div>
+          <button
+            id="canvas-zoom-out"
+            type="button"
+            className="wdg-zoom-btn"
+            title="Zoom out"
+            onClick={() => zoomAroundCenter(zoom / 1.25)}
+          >
+            <Minus size={13} strokeWidth={2.3} />
+          </button>
+          <button
+            id="canvas-zoom-reset"
+            type="button"
+            className="wdg-zoom-btn mono"
+            title="Reset zoom to 100%"
+            onClick={() => zoomAroundCenter(1)}
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            id="canvas-zoom-in"
+            type="button"
+            className="wdg-zoom-btn"
+            title="Zoom in"
+            onClick={() => zoomAroundCenter(zoom * 1.25)}
+          >
+            <Plus size={13} strokeWidth={2.3} />
+          </button>
+          <div className="wdg-zoom-divider" />
+          <button
+            id="canvas-zoom-fit"
+            type="button"
+            className="wdg-zoom-btn"
+            title="Fit parts in view"
+            onClick={() => fitAll(plane)}
+          >
+            <Maximize2 size={12} strokeWidth={2.2} />
+            <span>Fit</span>
+          </button>
+        </div>
 
-      {/* Live Bottom-Right Cursor World Coordinate Readout */}
-      <div className="wdg-coords-pill">
-        <span>{planeMeta.shortLabel}</span>
-        {cursorWorld ? (
-          <span>
-            {formatLength(snapValue(cursorWorld.u, snapMm), unit, false)},{' '}
-            {formatLength(snapValue(cursorWorld.v, snapMm), unit)}
-          </span>
-        ) : (
-          <span>Snap: {formatLength(snapMm, unit)}</span>
-        )}
+        <div
+          className="wdg-axis-legend"
+          aria-label={`Horizontal axis ${planeMeta.uShort}, vertical axis ${planeMeta.vShort}`}
+        >
+          <span>↔ {planeMeta.uShort}</span>
+          <span className="wdg-axis-legend-sep">·</span>
+          <span>↕ {planeMeta.vShort}</span>
+        </div>
       </div>
     </div>
   );

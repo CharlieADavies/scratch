@@ -29,7 +29,7 @@ import { PLANE_META } from '../types/project';
 function dataUrlToBlob(dataUrl: string): Blob {
   const commaIndex = dataUrl.indexOf(',');
   if (!dataUrl.startsWith('data:') || commaIndex === -1) {
-    throw new Error('Could not decode 3D snapshot image data.');
+    throw new Error('Could not decode 3D snapshot image.');
   }
   const header = dataUrl.slice(5, commaIndex);
   const payload = dataUrl.slice(commaIndex + 1);
@@ -44,19 +44,12 @@ function dataUrlToBlob(dataUrl: string): Blob {
     }
     return new Blob([bytes], { type: mimeType });
   }
-
   return new Blob([decodeURIComponent(payload)], { type: mimeType });
 }
 
-function getFriendlyErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message.trim().length > 0) {
-    return err.message;
-  }
-  return fallback;
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message.trim() ? err.message : fallback;
 }
-
-const FONT_SANS = "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
-const FONT_MONO = "'JetBrains Mono', ui-monospace, monospace";
 
 export function ExportModal({
   isOpen,
@@ -70,1044 +63,356 @@ export function ExportModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
       setStatusMessage(null);
       setErrorMessage(null);
-      setBusyAction(null);
+      setBusy(false);
       return;
     }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
       }
     };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) {
-    return null;
-  }
+  if (!isOpen) return null;
 
   const planeMeta = PLANE_META[activePlane];
   const projectSlug = slugifyFilename(project.title);
   const stageSlug = slugifyFilename(activeStage.name);
-  const baseFilePrefix =
+  const prefix =
     stageSlug && stageSlug !== 'woodagram-project'
       ? `${projectSlug}-${stageSlug}`
       : projectSlug;
-  const visiblePartsCount = activeStage.parts.filter(
-    (p) => p.visible !== false
-  ).length;
+  const visibleCount = activeStage.parts.filter((p) => p.visible !== false).length;
 
-  const showSuccess = (msg: string) => {
+  const ok = (msg: string) => {
     setErrorMessage(null);
     setStatusMessage(msg);
   };
-
-  const showError = (msg: string) => {
+  const fail = (msg: string) => {
     setStatusMessage(null);
     setErrorMessage(msg);
   };
 
-  const handleDownloadProjectJson = () => {
-    try {
-      exportProjectJson(project);
-      showSuccess(`Saved "${project.title}" (.woodagram.json)!`);
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not save project JSON file.')
-      );
-    }
-  };
-
-  const handleTriggerOpenFile = () => {
-    setErrorMessage(null);
-    fileInputRef.current?.click();
-  };
-
-  const handleFileInputChange = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    // Reset input value so selecting the same file twice triggers onChange reliably
-    event.target.value = '';
-    if (!file) {
-      return;
-    }
-
-    setBusyAction('import-json');
-    try {
-      const imported = await importProjectJsonFile(file);
-      onImportProject(imported);
-      showSuccess(`Opened project "${imported.title}"!`);
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(
-          err,
-          'Could not open that project file. Please choose a valid .woodagram.json file.'
-        )
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleExportThreeViewSvg = () => {
-    try {
-      const svg = generateThreeViewBlueprintSvg(project, activeStage);
-      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-      downloadBlob(blob, `${baseFilePrefix}-3-view-blueprint.svg`);
-      showSuccess('Saved Full 3-View Craft Blueprint (.svg)!');
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not generate 3-view SVG blueprint.')
-      );
-    }
-  };
-
-  const handleExportThreeViewPng = async () => {
-    setBusyAction('3view-png');
-    try {
-      const svg = generateThreeViewBlueprintSvg(project, activeStage);
-      const pngBlob = await svgStringToPngBlob(svg, 1600, 1100);
-      downloadBlob(pngBlob, `${baseFilePrefix}-3-view-blueprint.png`);
-      showSuccess('Saved Full 3-View Craft Blueprint (.png)!');
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not render 3-view PNG blueprint.')
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleExportSinglePlaneSvg = () => {
-    try {
-      const titleWithStage = `${project.title} — ${activeStage.name}`;
-      const svg = generateSinglePlaneSvg(
-        activeStage.parts,
-        activePlane,
-        project.unit,
-        titleWithStage
-      );
-      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-      downloadBlob(blob, `${baseFilePrefix}-${activePlane}-view.svg`);
-      showSuccess(`Saved ${planeMeta.label} SVG!`);
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(
-          err,
-          `Could not generate ${planeMeta.label} SVG.`
-        )
-      );
-    }
-  };
-
-  const handleExportSinglePlanePng = async () => {
-    setBusyAction('single-png');
-    try {
-      const titleWithStage = `${project.title} — ${activeStage.name}`;
-      const svg = generateSinglePlaneSvg(
-        activeStage.parts,
-        activePlane,
-        project.unit,
-        titleWithStage
-      );
-      const pngBlob = await svgStringToPngBlob(svg, 1200, 850);
-      downloadBlob(pngBlob, `${baseFilePrefix}-${activePlane}-view.png`);
-      showSuccess(`Saved ${planeMeta.label} PNG!`);
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(
-          err,
-          `Could not render ${planeMeta.label} PNG.`
-        )
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleExportCutListCsv = () => {
-    try {
-      const csv = generateCutListCsv(project, activeStage);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      downloadBlob(blob, `${baseFilePrefix}-cut-list.csv`);
-      showSuccess('Saved Woodworking Cut List (.csv)!');
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not generate CSV cut list.')
-      );
-    }
-  };
-
-  const require3DHandle = () => {
+  const require3D = () => {
     const handle = preview3DRef.current;
-    if (!handle) {
-      throw new Error(
-        'The 3D Cartoon View is not ready yet. Make sure 3D preview has loaded and try again.'
-      );
-    }
+    if (!handle) throw new Error('3D preview is still loading. Try again in a moment.');
     return handle;
   };
 
-  const handleExport3DSnapshot = async () => {
-    setBusyAction('3d-png');
+  const handleThreeViewSvg = () => {
     try {
-      const handle = require3DHandle();
-      const dataUrl = await handle.captureScreenshotPng();
-      const blob = dataUrlToBlob(dataUrl);
-      downloadBlob(blob, `${baseFilePrefix}-3d-cartoon.png`);
-      showSuccess('Saved 3D Cartoon Snapshot (.png)!');
-    } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not capture 3D Cartoon Snapshot.')
+      const svg = generateThreeViewBlueprintSvg(project, activeStage);
+      downloadBlob(
+        new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+        `${prefix}-3-view-blueprint.svg`
       );
+      ok('Downloaded 3-View Blueprint (.svg)');
+    } catch (err) {
+      fail(errorText(err, 'Could not generate 3-view SVG.'));
+    }
+  };
+
+  const handleThreeViewPng = async () => {
+    setBusy(true);
+    try {
+      const svg = generateThreeViewBlueprintSvg(project, activeStage);
+      const png = await svgStringToPngBlob(svg, 1600, 1100);
+      downloadBlob(png, `${prefix}-3-view-blueprint.png`);
+      ok('Downloaded 3-View Blueprint (.png)');
+    } catch (err) {
+      fail(errorText(err, 'Could not render 3-view PNG.'));
     } finally {
-      setBusyAction(null);
+      setBusy(false);
+    }
+  };
+
+  const handleCurrentViewSvg = () => {
+    try {
+      const svg = generateSinglePlaneSvg(
+        activeStage.parts,
+        activePlane,
+        project.unit,
+        `${project.title} — ${activeStage.name}`
+      );
+      downloadBlob(
+        new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+        `${prefix}-${activePlane}-view.svg`
+      );
+      ok(`Downloaded ${planeMeta.shortLabel} View (.svg)`);
+    } catch (err) {
+      fail(errorText(err, 'Could not generate current view SVG.'));
+    }
+  };
+
+  const handleCutListCsv = () => {
+    try {
+      const csv = generateCutListCsv(project, activeStage);
+      downloadBlob(
+        new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+        `${prefix}-cut-list.csv`
+      );
+      ok('Downloaded Cut List (.csv)');
+    } catch (err) {
+      fail(errorText(err, 'Could not generate CSV cut list.'));
     }
   };
 
   const handleExportGLB = async () => {
-    setBusyAction('3d-glb');
+    setBusy(true);
     try {
-      const handle = require3DHandle();
-      const blob = await handle.exportGLB(baseFilePrefix);
-      downloadBlob(blob, `${baseFilePrefix}.glb`);
-      showSuccess('Exported 3D GLB model!');
+      const blob = await require3D().exportGLB(prefix);
+      downloadBlob(blob, `${prefix}.glb`);
+      ok('Downloaded Textured 3D (.glb)');
     } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not export 3D GLB model.')
-      );
+      fail(errorText(err, 'Could not export GLB model.'));
     } finally {
-      setBusyAction(null);
+      setBusy(false);
     }
   };
 
   const handleExportSTL = () => {
     try {
-      const handle = require3DHandle();
-      const blob = handle.exportSTL();
-      downloadBlob(blob, `${baseFilePrefix}.stl`);
-      showSuccess('Exported 3D Printable STL mesh!');
+      downloadBlob(require3D().exportSTL(), `${prefix}.stl`);
+      ok('Downloaded 3D Print (.stl)');
     } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not export 3D STL mesh.')
-      );
+      fail(errorText(err, 'Could not export STL mesh.'));
     }
   };
 
   const handleExportOBJ = () => {
     try {
-      const handle = require3DHandle();
-      const blob = handle.exportOBJ();
-      downloadBlob(blob, `${baseFilePrefix}.obj`);
-      showSuccess('Exported 3D Wavefront OBJ model!');
+      downloadBlob(require3D().exportOBJ(), `${prefix}.obj`);
+      ok('Downloaded CAD Mesh (.obj)');
     } catch (err) {
-      showError(
-        getFriendlyErrorMessage(err, 'Could not export 3D OBJ model.')
-      );
+      fail(errorText(err, 'Could not export OBJ mesh.'));
     }
   };
 
-  const isBusy = busyAction !== null;
+  const handle3DSnapshot = async () => {
+    setBusy(true);
+    try {
+      const dataUrl = await require3D().captureScreenshotPng();
+      downloadBlob(dataUrlToBlob(dataUrl), `${prefix}-3d.png`);
+      ok('Downloaded 3D Snapshot (.png)');
+    } catch (err) {
+      fail(errorText(err, 'Could not capture 3D snapshot.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveJson = () => {
+    try {
+      exportProjectJson(project);
+      ok(`Saved "${project.title}" (.woodagram.json)`);
+    } catch (err) {
+      fail(errorText(err, 'Could not save project file.'));
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const imported = await importProjectJsonFile(file);
+      onImportProject(imported);
+      ok(`Opened "${imported.title}"`);
+    } catch (err) {
+      fail(errorText(err, 'Please select a valid .woodagram.json file.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div
       id="export-modal-backdrop"
-      className="modal-backdrop export-modal-backdrop"
+      className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1200,
-        backgroundColor: 'rgba(34, 31, 27, 0.46)',
-        backdropFilter: 'blur(2px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-        fontFamily: FONT_SANS,
+        if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="modal-card export-modal-card"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%',
-          maxWidth: '780px',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          backgroundColor: '#FAF7F0',
-          border: '1.5px solid #C8BEAC',
-          borderRadius: '14px',
-          boxShadow: '0 22px 54px rgba(34, 31, 27, 0.24)',
-          color: '#221F1B',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* Modal Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: '16px',
-            padding: '18px 24px',
-            backgroundColor: '#F3EEE3',
-            borderBottom: '1px solid #DDD5C7',
-          }}
-        >
+      <div className="export-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="export-dialog-head">
           <div>
-            <h2
-              id="export-modal-title"
-              style={{
-                margin: 0,
-                fontSize: '20px',
-                fontWeight: 800,
-                color: '#221F1B',
-                letterSpacing: '-0.01em',
-              }}
-            >
-              Save, Open &amp; Export Plans
+            <h2 id="export-modal-title" className="export-dialog-title">
+              Save &amp; Export
             </h2>
-            <p
-              style={{
-                margin: '4px 0 0',
-                fontSize: '13px',
-                color: '#5E584F',
-              }}
-            >
-              Exporting view:{' '}
-              <strong style={{ color: '#221F1B' }}>{activeStage.name}</strong>{' '}
-              <span style={{ fontFamily: FONT_MONO, fontSize: '12px' }}>
-                ({visiblePartsCount} visible{' '}
-                {visiblePartsCount === 1 ? 'piece' : 'pieces'} •{' '}
-                {project.unit})
-              </span>
+            <p className="export-dialog-sub">
+              {activeStage.name} · {visibleCount}{' '}
+              {visibleCount === 1 ? 'piece' : 'pieces'} ({project.unit})
             </p>
           </div>
-
           <button
             id="export-modal-close-btn"
             type="button"
+            className="export-close-btn"
             onClick={onClose}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 12px',
-              borderRadius: '8px',
-              border: '1px solid #C8BEAC',
-              backgroundColor: '#FFFFFF',
-              color: '#221F1B',
-              fontSize: '13px',
-              fontWeight: 600,
-              fontFamily: FONT_SANS,
-              cursor: 'pointer',
-            }}
+            aria-label="Close"
           >
-            <X size={15} />
-            Close
+            <X size={16} />
           </button>
         </div>
 
-        {/* Body */}
-        <div
-          style={{
-            padding: '20px 24px 24px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '18px',
-          }}
-        >
-          {/* Status / Toast Banner */}
+        <div className="export-dialog-body">
           {statusMessage && (
-            <div
-              id="export-modal-status-banner"
-              role="status"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '11px 14px',
-                borderRadius: '9px',
-                backgroundColor: '#EAF5EE',
-                border: '1px solid #2F6F4E',
-                color: '#1E4D35',
-                fontSize: '13.5px',
-                fontWeight: 600,
-              }}
-            >
-              <CheckCircle2 size={18} style={{ flexShrink: 0, color: '#2F6F4E' }} />
+            <div className="export-toast is-ok" role="status">
+              <CheckCircle2 size={15} />
               <span>{statusMessage}</span>
             </div>
           )}
-
-          {/* Error Banner */}
           {errorMessage && (
-            <div
-              id="export-modal-error-banner"
-              role="alert"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '11px 14px',
-                borderRadius: '9px',
-                backgroundColor: '#FDF0EE',
-                border: '1px solid #A63D2F',
-                color: '#862B1F',
-                fontSize: '13.5px',
-                fontWeight: 600,
-              }}
-            >
-              <AlertCircle size={18} style={{ flexShrink: 0, color: '#A63D2F' }} />
+            <div className="export-toast is-err" role="alert">
+              <AlertCircle size={15} />
               <span>{errorMessage}</span>
             </div>
           )}
 
-          {/* SECTION 1: Save or Open Project */}
-          <section
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #DDD5C7',
-              borderRadius: '11px',
-              padding: '16px 18px',
-            }}
-          >
-            <div style={{ marginBottom: '12px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  marginBottom: '4px',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    padding: '2px 7px',
-                    borderRadius: '5px',
-                    backgroundColor: '#FCEEE7',
-                    color: '#C85A28',
-                    fontFamily: FONT_MONO,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  1. PROJECT FILE
-                </span>
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: '15.5px',
-                    fontWeight: 700,
-                    color: '#221F1B',
-                  }}
-                >
-                  Save or Open Project
-                </h3>
-              </div>
-              <p
-                style={{
-                  margin: 0,
-                  fontSize: '13px',
-                  color: '#5E584F',
-                  lineHeight: 1.45,
-                }}
-              >
-                Save your editable project to your computer, or open a saved
-                file. Your work also auto-saves in this browser.
-              </p>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '10px',
-              }}
-            >
+          {/* 2D Drawings */}
+          <section className="export-group">
+            <h3 className="export-group-title">2D Drawings</h3>
+            <div className="export-btn-grid">
               <button
-                id="export-project-json-btn"
+                id="export-3view-svg"
                 type="button"
-                disabled={isBusy}
-                onClick={handleDownloadProjectJson}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 16px',
-                  borderRadius: '8px',
-                  border: '1px solid #B04A1D',
-                  backgroundColor: '#C85A28',
-                  color: '#FFFFFF',
-                  fontSize: '13.5px',
-                  fontWeight: 700,
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
+                disabled={busy}
+                className="export-item-btn is-featured"
+                onClick={handleThreeViewSvg}
               >
-                <FolderDown size={16} />
-                Download Project (.woodagram.json)
+                <Layers size={15} />
+                <span>3-View Blueprint (.svg)</span>
               </button>
-
               <button
-                id="import-project-json-btn"
+                id="export-3view-png"
                 type="button"
-                disabled={isBusy}
-                onClick={handleTriggerOpenFile}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 16px',
-                  borderRadius: '8px',
-                  border: '1px solid #C8BEAC',
-                  backgroundColor: '#FAF7F0',
-                  color: '#221F1B',
-                  fontSize: '13.5px',
-                  fontWeight: 700,
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
+                disabled={busy}
+                className="export-item-btn"
+                onClick={handleThreeViewPng}
               >
-                <FolderOpen size={16} style={{ color: '#C85A28' }} />
-                {busyAction === 'import-json'
-                  ? 'Opening Project...'
-                  : 'Open Project File...'}
+                <ImageIcon size={15} />
+                <span>3-View Blueprint (.png)</span>
               </button>
-
-              <input
-                ref={fileInputRef}
-                id="import-project-file-input"
-                type="file"
-                accept=".json,.woodagram.json,application/json"
-                onChange={handleFileInputChange}
-                style={{ display: 'none' }}
-              />
+              <button
+                id="export-current-svg"
+                type="button"
+                disabled={busy}
+                className="export-item-btn"
+                onClick={handleCurrentViewSvg}
+              >
+                <FileCode2 size={15} />
+                <span>Current View (.svg)</span>
+              </button>
+              <button
+                id="export-cutlist-csv"
+                type="button"
+                disabled={busy}
+                className="export-item-btn"
+                onClick={handleCutListCsv}
+              >
+                <FileSpreadsheet size={15} />
+                <span>Cut List (.csv)</span>
+              </button>
             </div>
           </section>
 
-          {/* SECTION 2: 2D Drawings & Printable Plans */}
-          <section
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #DDD5C7',
-              borderRadius: '11px',
-              padding: '16px 18px',
-            }}
-          >
-            <div style={{ marginBottom: '12px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    padding: '2px 7px',
-                    borderRadius: '5px',
-                    backgroundColor: '#E9F0F6',
-                    color: '#2B5B84',
-                    fontFamily: FONT_MONO,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  2. 2D BLUEPRINTS
-                </span>
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: '15.5px',
-                    fontWeight: 700,
-                    color: '#221F1B',
-                  }}
-                >
-                  2D Drawings &amp; Printable Plans
-                </h3>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-              }}
-            >
-              {/* Row A: Full 3-View Craft Blueprint */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  backgroundColor: '#FAF7F0',
-                  border: '1px solid #E5DEC9',
-                }}
-              >
-                <div style={{ minWidth: '220px', flex: '1 1 240px' }}>
-                  <div
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      color: '#221F1B',
-                    }}
-                  >
-                    Full 3-View Craft Blueprint
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '12.5px',
-                      color: '#5E584F',
-                      marginTop: '2px',
-                    }}
-                  >
-                    Front, Side, Top views + Cut List on one printable sheet
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <button
-                    id="export-3view-svg-btn"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleExportThreeViewSvg}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '7px',
-                      border: '1px solid #2B5B84',
-                      backgroundColor: '#2B5B84',
-                      color: '#FFFFFF',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      fontFamily: FONT_SANS,
-                      cursor: isBusy ? 'wait' : 'pointer',
-                    }}
-                  >
-                    <FileCode2 size={15} />
-                    Full 3-View Craft Blueprint (.svg)
-                  </button>
-
-                  <button
-                    id="export-3view-png-btn"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleExportThreeViewPng}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '7px',
-                      border: '1px solid #C8BEAC',
-                      backgroundColor: '#FFFFFF',
-                      color: '#221F1B',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      fontFamily: FONT_SANS,
-                      cursor: isBusy ? 'wait' : 'pointer',
-                    }}
-                  >
-                    <ImageIcon size={15} style={{ color: '#2B5B84' }} />
-                    {busyAction === '3view-png'
-                      ? 'Rendering PNG...'
-                      : 'Full 3-View Craft Blueprint (.png)'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Row B: Current 2D View */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  backgroundColor: '#FAF7F0',
-                  border: '1px solid #E5DEC9',
-                }}
-              >
-                <div style={{ minWidth: '220px', flex: '1 1 240px' }}>
-                  <div
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      color: '#221F1B',
-                    }}
-                  >
-                    Current 2D View ({planeMeta.shortLabel})
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '12.5px',
-                      color: '#5E584F',
-                      marginTop: '2px',
-                    }}
-                  >
-                    Scaled drawing of your {planeMeta.label.toLowerCase()} with
-                    measurements &amp; finishes
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  <button
-                    id="export-single-svg-btn"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleExportSinglePlaneSvg}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '7px',
-                      border: '1px solid #C8BEAC',
-                      backgroundColor: '#FFFFFF',
-                      color: '#221F1B',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      fontFamily: FONT_SANS,
-                      cursor: isBusy ? 'wait' : 'pointer',
-                    }}
-                  >
-                    <FileCode2 size={15} style={{ color: '#2B5B84' }} />
-                    Current 2D View ({planeMeta.shortLabel}) (.svg)
-                  </button>
-
-                  <button
-                    id="export-single-png-btn"
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleExportSinglePlanePng}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '8px 12px',
-                      borderRadius: '7px',
-                      border: '1px solid #C8BEAC',
-                      backgroundColor: '#FFFFFF',
-                      color: '#221F1B',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      fontFamily: FONT_SANS,
-                      cursor: isBusy ? 'wait' : 'pointer',
-                    }}
-                  >
-                    <ImageIcon size={15} style={{ color: '#2B5B84' }} />
-                    {busyAction === 'single-png'
-                      ? 'Rendering PNG...'
-                      : `Current 2D View (${planeMeta.shortLabel}) (.png)`}
-                  </button>
-                </div>
-              </div>
-
-              {/* Row C: Woodworking Cut List Spreadsheet (.csv) */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  backgroundColor: '#FAF7F0',
-                  border: '1px solid #E5DEC9',
-                }}
-              >
-                <div style={{ minWidth: '220px', flex: '1 1 240px' }}>
-                  <div
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      color: '#221F1B',
-                    }}
-                  >
-                    Woodworking Cut List Spreadsheet
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '12.5px',
-                      color: '#5E584F',
-                      marginTop: '2px',
-                    }}
-                  >
-                    Open in Excel / Google Sheets to take to the timber yard
-                  </div>
-                </div>
-
-                <button
-                  id="export-cutlist-csv-btn"
-                  type="button"
-                  disabled={isBusy}
-                  onClick={handleExportCutListCsv}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    padding: '8px 14px',
-                    borderRadius: '7px',
-                    border: '1px solid #2F6F4E',
-                    backgroundColor: '#EAF5EE',
-                    color: '#1E4D35',
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    fontFamily: FONT_SANS,
-                    cursor: isBusy ? 'wait' : 'pointer',
-                  }}
-                >
-                  <FileSpreadsheet size={15} style={{ color: '#2F6F4E' }} />
-                  Woodworking Cut List Spreadsheet (.csv)
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* SECTION 3: 3D Models & Cartoon Render */}
-          <section
-            style={{
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #DDD5C7',
-              borderRadius: '11px',
-              padding: '16px 18px',
-            }}
-          >
-            <div style={{ marginBottom: '12px' }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    padding: '2px 7px',
-                    borderRadius: '5px',
-                    backgroundColor: '#EAF5EE',
-                    color: '#2F6F4E',
-                    fontFamily: FONT_MONO,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                  }}
-                >
-                  3. 3D EXPORTS
-                </span>
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: '15.5px',
-                    fontWeight: 700,
-                    color: '#221F1B',
-                  }}
-                >
-                  3D Models &amp; Cartoon Render
-                </h3>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
-                gap: '10px',
-              }}
-            >
-              {/* 3D Cartoon Snapshot (.png) */}
+          {/* 3D Model */}
+          <section className="export-group">
+            <h3 className="export-group-title">3D Model</h3>
+            <div className="export-btn-grid">
               <button
-                id="export-3d-png-btn"
+                id="export-3d-glb"
                 type="button"
-                disabled={isBusy}
-                onClick={handleExport3DSnapshot}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '5px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  border: '1px solid #DDD5C7',
-                  backgroundColor: '#FAF7F0',
-                  color: '#221F1B',
-                  textAlign: 'left',
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                  }}
-                >
-                  <Camera size={16} style={{ color: '#C85A28' }} />
-                  {busyAction === '3d-png'
-                    ? 'Capturing Snapshot...'
-                    : '3D Cartoon Snapshot (.png)'}
-                </span>
-                <span style={{ fontSize: '12px', color: '#5E584F' }}>
-                  Picture of your 3D textured model
-                </span>
-              </button>
-
-              {/* 3D Textured Model (.glb) */}
-              <button
-                id="export-3d-glb-btn"
-                type="button"
-                disabled={isBusy}
+                disabled={busy}
+                className="export-item-btn"
                 onClick={handleExportGLB}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '5px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  border: '1px solid #DDD5C7',
-                  backgroundColor: '#FAF7F0',
-                  color: '#221F1B',
-                  textAlign: 'left',
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                  }}
-                >
-                  <Box size={16} style={{ color: '#2F6F4E' }} />
-                  {busyAction === '3d-glb'
-                    ? 'Exporting GLB...'
-                    : '3D Textured Model (.glb)'}
-                </span>
-                <span style={{ fontSize: '12px', color: '#5E584F' }}>
-                  Best all-round 3D format (includes wood &amp; paint textures)
-                </span>
+                <Cuboid size={15} />
+                <span>Textured 3D (.glb)</span>
               </button>
-
-              {/* 3D Printable Mesh (.stl) */}
               <button
-                id="export-3d-stl-btn"
+                id="export-3d-stl"
                 type="button"
-                disabled={isBusy}
+                disabled={busy}
+                className="export-item-btn"
                 onClick={handleExportSTL}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '5px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  border: '1px solid #DDD5C7',
-                  backgroundColor: '#FAF7F0',
-                  color: '#221F1B',
-                  textAlign: 'left',
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                  }}
-                >
-                  <Cuboid size={16} style={{ color: '#2B5B84' }} />
-                  3D Printable Mesh (.stl)
-                </span>
-                <span style={{ fontSize: '12px', color: '#5E584F' }}>
-                  Standard millimeter mesh for 3D printers, CNC &amp; CAD
-                </span>
+                <Box size={15} />
+                <span>3D Print (.stl)</span>
               </button>
-
-              {/* 3D Wavefront (.obj) */}
               <button
-                id="export-3d-obj-btn"
+                id="export-3d-obj"
                 type="button"
-                disabled={isBusy}
+                disabled={busy}
+                className="export-item-btn"
                 onClick={handleExportOBJ}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  gap: '5px',
-                  padding: '12px 14px',
-                  borderRadius: '9px',
-                  border: '1px solid #DDD5C7',
-                  backgroundColor: '#FAF7F0',
-                  color: '#221F1B',
-                  textAlign: 'left',
-                  fontFamily: FONT_SANS,
-                  cursor: isBusy ? 'wait' : 'pointer',
-                }}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    fontSize: '13.5px',
-                    fontWeight: 700,
-                  }}
-                >
-                  <Layers size={16} style={{ color: '#A63D2F' }} />
-                  3D Wavefront (.obj)
-                </span>
-                <span style={{ fontSize: '12px', color: '#5E584F' }}>
-                  Universal 3D geometry for SketchUp, Blender &amp; craft apps
-                </span>
+                <Box size={15} />
+                <span>CAD Mesh (.obj)</span>
+              </button>
+              <button
+                id="export-3d-png"
+                type="button"
+                disabled={busy}
+                className="export-item-btn"
+                onClick={handle3DSnapshot}
+              >
+                <Camera size={15} />
+                <span>3D Snapshot (.png)</span>
               </button>
             </div>
+          </section>
+
+          {/* Project File */}
+          <section className="export-group">
+            <h3 className="export-group-title">Project File</h3>
+            <div className="export-btn-grid">
+              <button
+                id="export-save-json"
+                type="button"
+                disabled={busy}
+                className="export-item-btn"
+                onClick={handleSaveJson}
+              >
+                <FolderDown size={15} />
+                <span>Save Project (.json)</span>
+              </button>
+              <button
+                id="export-open-json"
+                type="button"
+                disabled={busy}
+                className="export-item-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <FolderOpen size={15} />
+                <span>Open Project…</span>
+              </button>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.woodagram.json,application/json"
+              className="sr-only"
+              onChange={handleFileChange}
+            />
           </section>
         </div>
       </div>
     </div>
   );
 }
+
+export default ExportModal;
