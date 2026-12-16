@@ -25,6 +25,7 @@ export interface Preview3DProps {
   selectedIds: string[];
   activePlane: PlaneId;
   expanded: boolean;
+  fitKey?: string;
   onToggleExpand: () => void;
   onSelectPart: (id: string | null, additive: boolean) => void;
 }
@@ -40,6 +41,7 @@ export interface Canvas2DProps {
   defaultTexture: TextureId;
   selectedIds: string[];
   sawKerfMm?: number;
+  fitKey?: string;
   onSelectIds: (ids: string[]) => void;
   onAddPart: (part: WoodPart) => void;
   onUpdateParts: (updated: WoodPart[], commitHistory?: boolean) => void;

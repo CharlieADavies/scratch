@@ -271,6 +271,7 @@ export function Canvas2D(props: Canvas2DProps) {
     defaultTexture,
     selectedIds,
     sawKerfMm = 0,
+    fitKey,
     onSelectIds,
     onAddPart,
     onUpdateParts,
@@ -305,6 +306,7 @@ export function Canvas2D(props: Canvas2DProps) {
 
   const hasInitialFitRef = useRef<boolean>(false);
   const prevPlaneRef = useRef<PlaneId>(plane);
+  const prevFitKeyRef = useRef<string | undefined>(fitKey);
 
   const planeMeta = PLANE_META[plane];
 
@@ -391,14 +393,16 @@ export function Canvas2D(props: Canvas2DProps) {
       if (vp.width <= RULER_LEFT + 40 || vp.height <= RULER_TOP + 40) return;
 
       const box = computePlaneFitBox(targetPlane);
-      const padX = 68;
-      const padTop = 68;
-      const padBottom = 68;
+      const padLeft = 64;
+      const padRight =
+        vp.width >= 680 ? Math.min(330, Math.round(vp.width * 0.36)) : 68;
+      const padTop = 64;
+      const padBottom = 70;
 
-      const usableLeft = RULER_LEFT + padX;
-      const usableRight = Math.max(usableLeft + 80, vp.width - padX);
+      const usableLeft = RULER_LEFT + padLeft;
+      const usableRight = Math.max(usableLeft + 120, vp.width - padRight);
       const usableTop = RULER_TOP + padTop;
-      const usableBottom = Math.max(usableTop + 80, vp.height - padBottom);
+      const usableBottom = Math.max(usableTop + 100, vp.height - padBottom);
 
       const usableW = usableRight - usableLeft;
       const usableH = usableBottom - usableTop;
@@ -448,6 +452,18 @@ export function Canvas2D(props: Canvas2DProps) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [fitAll, plane]);
+
+  // Auto-fit when switching stages or loading a starter example
+  useEffect(() => {
+    if (fitKey !== undefined && prevFitKeyRef.current !== fitKey) {
+      prevFitKeyRef.current = fitKey;
+      setDragState(null);
+      setActiveGuides([]);
+      setPolyPoints([]);
+      setInlineEdit(null);
+      fitAll(plane);
+    }
+  }, [fitAll, fitKey, plane]);
 
   // Re-fit automatically when switching plane if parts are off-screen
   useEffect(() => {
@@ -1787,8 +1803,20 @@ export function Canvas2D(props: Canvas2DProps) {
           const b = getPartBounds2D(part, plane);
           const screenW = b.uSpan * zoom;
           const screenH = b.vSpan * zoom;
-          const showLabel = screenW > 56 && screenH > 32;
-          const showDimsInPart = screenW > 74 && screenH > 46;
+          // Compute signed/unsigned shoelace area to detect thin diagonal strips (e.g. sloped roof boards)
+          let polyArea2 = 0;
+          for (let i = 0; i < outline.length; i++) {
+            const p1 = outline[i];
+            const p2 = outline[(i + 1) % outline.length];
+            polyArea2 += p1.u * p2.v - p2.u * p1.v;
+          }
+          const fillRatio =
+            Math.abs(polyArea2) * 0.5 / Math.max(1, b.uSpan * b.vSpan);
+          const showLabel =
+            fillRatio >= 0.46 && screenW > 64 && screenH > 30;
+          const showDimsInPart =
+            fillRatio >= 0.55 && screenW > 84 && screenH > 46;
+          const clipPathId = `wdg-part-clip-${part.id}`;
 
           const centroidWorld = computePolygonCentroid(outline);
           const centroidScreen = worldToScreen(
@@ -1809,7 +1837,11 @@ export function Canvas2D(props: Canvas2DProps) {
             ? 'rgba(24, 18, 12, 0.72)'
             : 'rgba(255, 252, 246, 0.82)';
 
-          const maxChars = Math.max(5, Math.floor((screenW - 14) / 6.6));
+          const effectiveTextWidth = screenW * Math.min(1, fillRatio + 0.2);
+          const maxChars = Math.max(
+            4,
+            Math.floor((effectiveTextWidth - 16) / 6.8)
+          );
           const displayName =
             part.name.length > maxChars
               ? `${part.name.slice(0, Math.max(3, maxChars - 1))}…`
@@ -1829,6 +1861,12 @@ export function Canvas2D(props: Canvas2DProps) {
 
           return (
             <g key={part.id} data-part-id={part.id}>
+              {showLabel && (
+                <clipPath id={clipPathId}>
+                  <polygon points={svgPts} />
+                </clipPath>
+              )}
+
               {/* Craft Textured Shape Polygon */}
               <polygon
                 points={svgPts}
@@ -1887,43 +1925,47 @@ export function Canvas2D(props: Canvas2DProps) {
                 </>
               )}
 
-              {/* Part Name & uSpan × vSpan inside part when large enough */}
+              {/* Part Name & uSpan × vSpan clipped strictly inside part */}
               {showLabel && (
                 <g
-                  transform={`translate(${centroidScreen.x}, ${centroidScreen.y})`}
+                  clipPath={`url(#${clipPathId})`}
                   style={{ pointerEvents: 'none' }}
                 >
-                  <text
-                    x={0}
-                    y={showDimsInPart ? -6 : 0.5}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fill={textPrimary}
-                    stroke={textHalo}
-                    strokeWidth={3}
-                    paintOrder="stroke"
-                    fontSize={11.5}
-                    fontWeight={700}
+                  <g
+                    transform={`translate(${centroidScreen.x}, ${centroidScreen.y})`}
                   >
-                    {displayName}
-                  </text>
-                  {showDimsInPart && (
                     <text
                       x={0}
-                      y={9}
+                      y={showDimsInPart ? -6 : 0.5}
                       textAnchor="middle"
                       dominantBaseline="central"
-                      fill={textSecondary}
+                      fill={textPrimary}
                       stroke={textHalo}
-                      strokeWidth={2.6}
+                      strokeWidth={3}
                       paintOrder="stroke"
-                      fontFamily="'JetBrains Mono', monospace"
-                      fontSize={10}
-                      fontWeight={600}
+                      fontSize={11}
+                      fontWeight={700}
                     >
-                      {dimText}
+                      {displayName}
                     </text>
-                  )}
+                    {showDimsInPart && (
+                      <text
+                        x={0}
+                        y={8.5}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill={textSecondary}
+                        stroke={textHalo}
+                        strokeWidth={2.6}
+                        paintOrder="stroke"
+                        fontFamily="'JetBrains Mono', monospace"
+                        fontSize={9.5}
+                        fontWeight={600}
+                      >
+                        {dimText}
+                      </text>
+                    )}
+                  </g>
                 </g>
               )}
 

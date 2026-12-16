@@ -183,6 +183,22 @@ describe('Babylon 3D Cartoon Woodworking Renderer', () => {
     const pngDataUrl = await controller.captureScreenshotPng();
 
     expect(glbBlob.size).toBeGreaterThan(200);
+    const glbBuf = await glbBlob.arrayBuffer();
+    const glbView = new DataView(glbBuf);
+    expect(glbView.getUint32(0, true)).toBe(0x46546c67); // 'glTF'
+    expect(glbView.getUint32(4, true)).toBe(2); // version 2
+    expect(glbView.getUint32(8, true)).toBe(glbBuf.byteLength);
+    const jsonChunkLen = glbView.getUint32(12, true);
+    expect(glbView.getUint32(16, true)).toBe(0x4e4f534a); // 'JSON'
+    const gltfJsonText = new TextDecoder().decode(
+      new Uint8Array(glbBuf, 20, jsonChunkLen)
+    );
+    const gltfDoc = JSON.parse(gltfJsonText);
+    expect(gltfDoc.nodes).toHaveLength(2);
+    expect(gltfDoc.nodes[0].name).toBe('TableLegA');
+    expect(gltfDoc.nodes[1].name).toBe('RoofWedge');
+    expect(gltfJsonText).not.toContain('GhostLump');
+
     const stlText = await stlBlob.text();
     const objText = await objBlob.text();
     expect(stlText).toContain('facet normal');

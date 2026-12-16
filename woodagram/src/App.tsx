@@ -186,6 +186,7 @@ export default function App() {
               defaultTexture={store.project.defaultTexture}
               selectedIds={store.selectedIds}
               sawKerfMm={store.sawKerfMm}
+              fitKey={`${store.project.title}::${store.activeStage.id}`}
               onSelectIds={store.setSelectedIds}
               onAddPart={store.addPart}
               onUpdateParts={store.updateParts}
@@ -202,6 +203,7 @@ export default function App() {
               selectedIds={store.selectedIds}
               activePlane={store.activePlane}
               expanded={previewExpanded}
+              fitKey={`${store.project.title}::${store.activeStage.id}`}
               onToggleExpand={() => setPreviewExpanded((prev) => !prev)}
               onSelectPart={handleSelectFrom3D}
             />

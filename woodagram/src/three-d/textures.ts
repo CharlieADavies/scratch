@@ -480,3 +480,42 @@ export function clearSceneTextureCache(scene: Scene): void {
   cache.clear();
   sceneTextureCache.delete(scene);
 }
+
+/**
+ * Renders a procedural texture preset directly to PNG bytes for self-contained 3D GLB export.
+ * Returns null in headless environments without a 2D HTMLCanvas implementation.
+ */
+export async function renderProceduralTexturePngBytes(
+  textureId: TextureId,
+  size: number = PROCEDURAL_TEXTURE_SIZE
+): Promise<Uint8Array | null> {
+  try {
+    if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof ctx.fillRect !== 'function') {
+        return null;
+      }
+      paintProceduralTextureCanvas(ctx, textureId, size);
+
+      if (typeof canvas.toDataURL === 'function') {
+        const dataUrl = canvas.toDataURL('image/png');
+        if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
+          const b64 = dataUrl.slice('data:image/png;base64,'.length);
+          const binary = atob(b64);
+          const out = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            out[i] = binary.charCodeAt(i);
+          }
+          return out;
+        }
+      }
+    }
+  } catch {
+    // Fallback to PBR baseColorFactor in headless environments
+  }
+  return null;
+}
+

@@ -138,27 +138,29 @@ export function StageTabsBar({ store }: StageTabsBarProps) {
           })}
         </div>
 
-        <button
-          id="stage-duplicate-view-btn"
-          type="button"
-          className="stage-action-pill is-duplicate-cta"
-          onClick={() => duplicateStage()}
-          title="Clone the current view into a new tab so you can keep your solid lump copy and break the duplicate into boards!"
-        >
-          <Copy size={13} />
-          <span>Duplicate View (Keep Copy &amp; Break Apart)</span>
-        </button>
+        <div className="stage-tabs-actions">
+          <button
+            id="stage-duplicate-view-btn"
+            type="button"
+            className="stage-action-pill is-duplicate-cta"
+            onClick={() => duplicateStage()}
+            title="Clone the current view into a new tab so you can keep your solid lump copy and break the duplicate into boards!"
+          >
+            <Copy size={12.5} />
+            <span>Duplicate View</span>
+          </button>
 
-        <button
-          id="stage-add-empty-btn"
-          type="button"
-          className="stage-action-pill"
-          onClick={addEmptyStage}
-          title="Add a blank view tab"
-        >
-          <Plus size={13} />
-          <span>Empty View</span>
-        </button>
+          <button
+            id="stage-add-empty-btn"
+            type="button"
+            className="stage-action-pill"
+            onClick={addEmptyStage}
+            title="Add a blank view tab"
+          >
+            <Plus size={12.5} />
+            <span>Blank View</span>
+          </button>
+        </div>
       </div>
 
       {hasMultipleStages && (
@@ -179,8 +181,8 @@ export function StageTabsBar({ store }: StageTabsBarProps) {
                 : 'Select View 2 or later to see the previous view outline behind it'
             }
           >
-            <Ghost size={14} />
-            <span>Ghost Previous View</span>
+            <Ghost size={13.5} />
+            <span>Ghost Prev</span>
             <span className="ghost-status-tag">
               {!previousStage
                 ? 'View 1'

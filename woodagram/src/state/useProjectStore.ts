@@ -264,6 +264,15 @@ export function useProjectStore() {
     [updateProjectSettings]
   );
 
+  const renumberSequentialStages = (stages: ProjectStage[]): ProjectStage[] => {
+    const allNumbered = stages.every((s) => /^\d+\.\s+/.test(s.name));
+    if (!allNumbered) return stages;
+    return stages.map((s, i) => ({
+      ...s,
+      name: `${i + 1}. ${s.name.replace(/^\d+\.\s+/, '')}`,
+    }));
+  };
+
   const duplicateStage = useCallback(
     (stageId?: string) => {
       let newSelectedIds: string[] = [];
@@ -290,11 +299,12 @@ export function useProjectStore() {
           parts: clonedParts,
         };
 
-        const nextStages = [
+        const rawStages = [
           ...curr.stages.slice(0, insertAt),
           newStage,
           ...curr.stages.slice(insertAt),
         ];
+        const nextStages = renumberSequentialStages(rawStages);
 
         newSelectedIds = clonedParts.length === 1 ? [clonedParts[0].id] : [];
         return {
@@ -321,7 +331,7 @@ export function useProjectStore() {
       };
       return {
         ...curr,
-        stages: [...curr.stages, newStage],
+        stages: renumberSequentialStages([...curr.stages, newStage]),
         activeStageId: newStageId,
       };
     });
@@ -348,7 +358,9 @@ export function useProjectStore() {
         if (curr.stages.length <= 1) return null;
         const idx = curr.stages.findIndex((s) => s.id === stageId);
         if (idx < 0) return null;
-        const nextStages = curr.stages.filter((s) => s.id !== stageId);
+        const nextStages = renumberSequentialStages(
+          curr.stages.filter((s) => s.id !== stageId)
+        );
         let nextActiveId = curr.activeStageId;
         if (curr.activeStageId === stageId) {
           const fallbackIdx = Math.max(0, idx - 1);

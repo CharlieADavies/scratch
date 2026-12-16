@@ -78,42 +78,41 @@
 /* Directional edge pills at 4 sides of viewport */
 .wdg-edge-pill {
   position: absolute;
-  z-index: 8;
+  z-index: 6;
   pointer-events: none;
-  background: rgba(246, 241, 231, 0.88);
+  background: rgba(246, 241, 231, 0.82);
   backdrop-filter: blur(4px);
-  border: 1px solid #DDD4C3;
+  border: 1px solid #E1D8C7;
   border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 11px;
+  padding: 1.5px 8px;
+  font-size: 10px;
   font-weight: 600;
-  color: #655B4D;
+  color: #6E6354;
   letter-spacing: 0.01em;
-  box-shadow: 0 1px 3px rgba(42, 34, 24, 0.06);
   white-space: nowrap;
 }
 
 .wdg-edge-pill-top {
-  top: 34px;
-  left: 50%;
+  top: 29px;
+  left: 36%;
   transform: translateX(-50%);
 }
 
 .wdg-edge-pill-bottom {
-  bottom: 14px;
-  left: 42%;
+  bottom: 15px;
+  left: 36%;
   transform: translateX(-50%);
 }
 
 .wdg-edge-pill-left {
-  left: 42px;
-  top: 45%;
+  left: 40px;
+  top: 50%;
   transform: translateY(-50%);
 }
 
 .wdg-edge-pill-right {
-  right: 12px;
-  top: 35%;
+  right: 10px;
+  top: 26%;
   transform: translateY(-50%);
 }
 

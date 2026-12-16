@@ -30,10 +30,10 @@ const FALLBACK_STYLES = `
 }
 :where(.preview3d-docked) {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
-  width: 350px;
-  height: 255px;
+  right: 12px;
+  bottom: 12px;
+  width: 356px;
+  height: 248px;
   z-index: 30;
 }
 :where(.preview3d-expanded) {
@@ -49,18 +49,18 @@ const FALLBACK_STYLES = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 4px;
+  padding: 4px 7px;
   background: linear-gradient(180deg, #EFE7DA 0%, #E7DEC9 100%);
   border-bottom: 1px solid #D3C5AF;
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 31px;
 }
 :where(.preview3d-title) {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 700;
   color: #3D2E1E;
   letter-spacing: 0.01em;
@@ -75,7 +75,7 @@ const FALLBACK_STYLES = `
 :where(.preview3d-cam-group) {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   background: rgba(255, 252, 246, 0.68);
   padding: 2px;
   border-radius: 7px;
@@ -86,14 +86,14 @@ const FALLBACK_STYLES = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2.5px;
   border: 1px solid transparent;
   background: transparent;
   color: #4A3928;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   line-height: 1;
-  padding: 4px 6px;
+  padding: 3.5px 5px;
   border-radius: 5px;
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
@@ -117,7 +117,7 @@ const FALLBACK_STYLES = `
 :where(.preview3d-toggle-btn) {
   background: #FAF6EE;
   border: 1px solid #CBBBA2;
-  padding: 4px 7px;
+  padding: 3.5px 6px;
   border-radius: 6px;
 }
 :where(.preview3d-viewport) {
@@ -173,6 +173,7 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
       selectedIds,
       activePlane,
       expanded,
+      fitKey,
       onToggleExpand,
       onSelectPart,
     },
@@ -182,6 +183,7 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
     const viewportRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const controllerRef = useRef<SceneController | null>(null);
+    const prevFitKeyRef = useRef<string | undefined>(fitKey);
     const onSelectRef = useRef(onSelectPart);
     onSelectRef.current = onSelectPart;
 
@@ -215,6 +217,16 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
     useEffect(() => {
       controllerRef.current?.setParts(parts, selectedIds);
     }, [parts, selectedIds]);
+
+    // Auto-frame 3D camera when switching stages or loading a template
+    useEffect(() => {
+      if (fitKey !== undefined && prevFitKeyRef.current !== fitKey) {
+        prevFitKeyRef.current = fitKey;
+        requestAnimationFrame(() => {
+          controllerRef.current?.zoomToFit();
+        });
+      }
+    }, [fitKey]);
 
     // Keep ghost parts synced
     useEffect(() => {
@@ -319,8 +331,8 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
 
         <div className="preview3d-header">
           <div className="preview3d-title">
-            <Box size={13} strokeWidth={2.3} color="#B85318" />
-            <span>3D Cartoon View</span>
+            <Box size={12.5} strokeWidth={2.3} color="#B85318" />
+            <span>{expanded ? '3D Cartoon View' : '3D View'}</span>
           </div>
 
           <div className="preview3d-controls">

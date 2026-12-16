@@ -19,7 +19,7 @@ import {
 } from '@babylonjs/core';
 import '@babylonjs/core/Culling/ray';
 import '@babylonjs/core/Rendering/edgesRenderer';
-import { GLTF2Export, OBJExport, STLExport } from '@babylonjs/serializers';
+import { OBJExport, STLExport } from '@babylonjs/serializers';
 import type { CameraPreset } from '../types/handles';
 import {
   TEXTURE_PRESETS,
@@ -32,6 +32,7 @@ import {
   createWoodPartMesh,
   getPartGeometrySignature,
 } from './geometry';
+import { buildPartsGlbBlob } from './glbBuilder';
 import { clearSceneTextureCache, getProceduralTexture } from './textures';
 
 /** Transparent 1x1 warm-vellum PNG fallback for headless NullEngine test environments */
@@ -773,32 +774,14 @@ export class SceneController {
     return clones;
   }
 
-  public async exportGLB(fileNamePrefix: string = 'woodagram'): Promise<Blob> {
-    const cleanPrefix =
-      (fileNamePrefix || 'woodagram').trim().replace(/\.glb$/i, '') ||
-      'woodagram';
-
-    const partMeshes = this.getExportablePartMeshes();
-    const allowedNodes = new Set<Node>(partMeshes);
-
-    const gltfData = await GLTF2Export.GLBAsync(this.scene, cleanPrefix, {
-      shouldExportNode: (node) => allowedNodes.has(node),
-      exportWithoutWaitingForScene: true,
-    });
-
-    const targetKey = `${cleanPrefix}.glb`;
-    const directFile = gltfData.files[targetKey];
-    if (directFile instanceof Blob) {
-      return directFile;
-    }
-
-    for (const [name, content] of Object.entries(gltfData.files)) {
-      if (name.toLowerCase().endsWith('.glb') && content instanceof Blob) {
-        return content;
+  public async exportGLB(_fileNamePrefix: string = 'woodagram'): Promise<Blob> {
+    const activeParts: WoodPart[] = [];
+    for (const entry of this.partEntries.values()) {
+      if (entry.mesh && !entry.mesh.isDisposed()) {
+        activeParts.push(entry.part);
       }
     }
-
-    return new Blob([], { type: 'model/gltf-binary' });
+    return buildPartsGlbBlob(activeParts);
   }
 
   public exportSTL(): Blob {

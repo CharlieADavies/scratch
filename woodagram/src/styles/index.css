@@ -296,7 +296,7 @@ select:focus-visible {
 }
 
 .project-title-input {
-  width: 175px;
+  width: 218px;
   padding: 5px 9px;
   font-size: 13px;
   font-weight: 600;
@@ -880,10 +880,9 @@ select:focus-visible {
 
 .stencil-hint {
   font-size: 10.5px;
+  line-height: 1.25;
   color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
 }
 
 .stencil-quick-add-btn {
@@ -1653,8 +1652,8 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 5px 12px;
+  gap: 8px;
+  padding: 5px 10px;
   min-height: 40px;
   background: var(--bg-panel);
   border-top: 1px solid var(--border-stone-strong);
@@ -1665,30 +1664,48 @@ select:focus-visible {
 .stage-tabs-left {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
 }
 
 .stage-bar-caption {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--ink-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1420px) {
+  .stage-bar-caption span {
+    display: none;
+  }
 }
 
 .stage-tabs-list {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.stage-tabs-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .stage-tab-item {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-stone-strong);
   border-radius: var(--radius-sm);
@@ -1705,14 +1722,21 @@ select:focus-visible {
 .stage-tab-select-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  gap: 5px;
+  padding: 4px 8px;
   border: none;
   background: transparent;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--ink-secondary);
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.stage-tab-name {
+  max-width: 155px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1739,7 +1763,7 @@ select:focus-visible {
 .stage-tab-inline-actions {
   display: inline-flex;
   align-items: center;
-  padding-right: 4px;
+  padding-right: 3px;
   gap: 1px;
 }
 
@@ -1747,8 +1771,8 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
   border: none;
   border-radius: 4px;
   background: transparent;
@@ -1767,7 +1791,7 @@ select:focus-visible {
 }
 
 .stage-rename-input {
-  width: 150px;
+  width: 145px;
   padding: 4px 7px;
   font-size: 12px;
   font-weight: 600;
@@ -1778,9 +1802,9 @@ select:focus-visible {
 .stage-action-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  font-size: 11.5px;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
   font-weight: 600;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-stone-strong);
