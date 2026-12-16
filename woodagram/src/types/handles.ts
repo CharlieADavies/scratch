@@ -30,6 +30,11 @@ export interface Preview3DProps {
   onSelectPart: (id: string | null, additive: boolean) => void;
 }
 
+export interface PartReplacementBatchItem {
+  targetId: string;
+  replacements: WoodPart[];
+}
+
 export interface Canvas2DProps {
   parts: WoodPart[];
   ghostParts?: WoodPart[];
@@ -48,6 +53,10 @@ export interface Canvas2DProps {
   onReplacePartWithParts: (
     targetId: string,
     replacements: WoodPart[],
+    actionLabel?: string
+  ) => void;
+  onBatchReplaceParts?: (
+    batch: PartReplacementBatchItem[],
     actionLabel?: string
   ) => void;
   onToolChange?: (tool: EditorTool) => void;

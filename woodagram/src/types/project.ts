@@ -17,14 +17,16 @@ export type EditorTool =
   | 'draw-trapezoid'
   | 'draw-cylinder'
   | 'draw-polygon'
-  | 'split-saw';
+  | 'split-saw'
+  | 'cut-rect'
+  | 'cut-hole';
 
 export type DisplayUnit = 'mm' | 'cm' | 'in';
 
 export interface Point2D {
-  /** Normalized horizontal coordinate [0..1] in extrudePlane (or world mm when explicitly noted) */
+  /** Normalized horizontal coordinate [0..1] in extrudePlane */
   u: number;
-  /** Normalized vertical coordinate [0..1] in extrudePlane (or world mm when explicitly noted) */
+  /** Normalized vertical coordinate [0..1] in extrudePlane */
   v: number;
 }
 
@@ -56,10 +58,15 @@ export interface WoodPart {
    */
   extrudePlane: PlaneId;
   /**
-   * Normalized [0..1] polygon vertices in extrudePlane when shape === 'polygon'.
+   * Normalized [0..1] outer polygon vertices in extrudePlane when shape === 'polygon'.
    * Ordered counter-clockwise in (u, v) where u increases right and v increases up.
    */
   points?: Point2D[];
+  /**
+   * Optional normalized [0..1] interior cutout/hole rings in extrudePlane when shape === 'polygon'.
+   * Each ring is a closed loop of >= 3 vertices inside `points`.
+   */
+  holes?: Point2D[][];
   visible?: boolean;
   locked?: boolean;
 }
@@ -86,6 +93,7 @@ export interface WoodagramProject {
 export interface TexturePresetMeta {
   id: TextureId;
   label: string;
+  shortLabel: string;
   category: 'wood' | 'monochrome';
   description: string;
   /** Representative CSS preview colors for 2D fills and swatches */
@@ -98,56 +106,62 @@ export const TEXTURE_PRESETS: TexturePresetMeta[] = [
   {
     id: 'light-wood',
     label: 'Light Birch',
+    shortLabel: 'Birch',
     category: 'wood',
     description: 'Pale blonde maple & birch grain',
-    baseHex: '#EAD3AC',
-    streakHex: '#D5B584',
-    borderHex: '#8E6D3F',
+    baseHex: '#ECD6AE',
+    streakHex: '#CFA870',
+    borderHex: '#6E5027',
   },
   {
     id: 'medium-wood',
     label: 'Warm Oak',
+    shortLabel: 'Oak',
     category: 'wood',
     description: 'Golden honey oak & pine grain',
-    baseHex: '#C9935B',
-    streakHex: '#A76F3B',
-    borderHex: '#6B4420',
+    baseHex: '#CC9255',
+    streakHex: '#9E622B',
+    borderHex: '#573314',
   },
   {
     id: 'dark-wood',
     label: 'Rich Walnut',
+    shortLabel: 'Walnut',
     category: 'wood',
     description: 'Deep roasted walnut woodgrain',
-    baseHex: '#6F4932',
-    streakHex: '#4E301F',
-    borderHex: '#2F1B10',
+    baseHex: '#6E462E',
+    streakHex: '#462817',
+    borderHex: '#28150B',
   },
   {
     id: 'streaky-white',
     label: 'Streaky White',
+    shortLabel: 'White',
     category: 'monochrome',
     description: 'Chalky brushed white craft paint',
-    baseHex: '#F3F1EC',
-    streakHex: '#D7D3CA',
-    borderHex: '#7A766E',
+    baseHex: '#F5F3EE',
+    streakHex: '#CFCAC0',
+    borderHex: '#5F5B53',
   },
   {
     id: 'streaky-grey',
     label: 'Streaky Grey',
+    shortLabel: 'Grey',
     category: 'monochrome',
     description: 'Weathered slate & pebble streaks',
-    baseHex: '#9FA4AA',
-    streakHex: '#777D84',
-    borderHex: '#474B50',
+    baseHex: '#9CA3AC',
+    streakHex: '#6F7782',
+    borderHex: '#3B4046',
   },
   {
     id: 'streaky-black',
     label: 'Streaky Black',
+    shortLabel: 'Black',
     category: 'monochrome',
     description: 'Brushed charcoal & ebony streaks',
-    baseHex: '#35383C',
-    streakHex: '#555A60',
-    borderHex: '#181A1C',
+    baseHex: '#33373D',
+    streakHex: '#565D67',
+    borderHex: '#15171A',
   },
 ];
 
@@ -162,6 +176,9 @@ export interface PlaneMeta {
   uLabel: string;
   vLabel: string;
   wLabel: string;
+  uShort: string;
+  vShort: string;
+  wShort: string;
   uDimKey: 'width' | 'depth';
   vDimKey: 'height' | 'depth';
   wDimKey: 'depth' | 'width' | 'height';
@@ -184,18 +201,21 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uLabel: 'Width (Left ↔ Right)',
     vLabel: 'Height (Floor ↕ Up)',
     wLabel: 'Depth (Front ↗ Back)',
+    uShort: 'Width',
+    vShort: 'Height',
+    wShort: 'Depth',
     uDimKey: 'width',
     vDimKey: 'height',
     wDimKey: 'depth',
     leftEdgeLabel: 'Left',
     rightEdgeLabel: 'Right',
-    bottomEdgeLabel: 'Workbench Floor (0)',
+    bottomEdgeLabel: 'Floor',
     topEdgeLabel: 'Up',
-    helperText: 'Looking from the front. Draw Width × Height; Depth goes away from you.',
+    helperText: 'Width × Height',
   },
   side: {
     id: 'side',
-    label: 'Right Side View',
+    label: 'Side View',
     shortLabel: 'Side',
     shortcut: '2',
     uAxis: 'z',
@@ -204,18 +224,21 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uLabel: 'Depth (Front ↔ Back)',
     vLabel: 'Height (Floor ↕ Up)',
     wLabel: 'Width (Left ↗ Right)',
+    uShort: 'Depth',
+    vShort: 'Height',
+    wShort: 'Width',
     uDimKey: 'depth',
     vDimKey: 'height',
     wDimKey: 'width',
-    leftEdgeLabel: 'Front (0)',
+    leftEdgeLabel: 'Front',
     rightEdgeLabel: 'Back',
-    bottomEdgeLabel: 'Workbench Floor (0)',
+    bottomEdgeLabel: 'Floor',
     topEdgeLabel: 'Up',
-    helperText: 'Looking from the right side. Draw Depth × Height; Width goes across.',
+    helperText: 'Depth × Height',
   },
   top: {
     id: 'top',
-    label: 'Top Plan View',
+    label: 'Top View',
     shortLabel: 'Top',
     shortcut: '3',
     uAxis: 'x',
@@ -224,13 +247,16 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uLabel: 'Width (Left ↔ Right)',
     vLabel: 'Depth (Front ↕ Back)',
     wLabel: 'Height (Floor ↗ Up)',
+    uShort: 'Width',
+    vShort: 'Depth',
+    wShort: 'Height',
     uDimKey: 'width',
     vDimKey: 'depth',
     wDimKey: 'height',
     leftEdgeLabel: 'Left',
     rightEdgeLabel: 'Right',
-    bottomEdgeLabel: 'Front (Closest to you)',
+    bottomEdgeLabel: 'Front',
     topEdgeLabel: 'Back',
-    helperText: 'Looking straight down from above. Draw Width × Depth; Height comes toward you.',
+    helperText: 'Width × Depth',
   },
 };

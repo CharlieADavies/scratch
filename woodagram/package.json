@@ -16,6 +16,7 @@
     "@babylonjs/serializers": "^8.0.0",
     "earcut": "^3.0.1",
     "lucide-react": "^0.511.0",
+    "polygon-clipping": "^0.15.7",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

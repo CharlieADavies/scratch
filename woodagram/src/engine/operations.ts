@@ -1,19 +1,336 @@
+import * as polygonClippingNs from 'polygon-clipping';
+import type { MultiPolygon, Polygon, Ring } from 'polygon-clipping';
 import {
   PLANE_META,
   type PlaneId,
+  type Point2D,
   type WoodPart,
   type WorldPoint2D,
 } from '../types/project';
 import {
+  buildWorldPolygonPartWithHoles,
   createId,
   getPartBounds2D,
+  getPartWorldHoles2D,
   getPartWorldOutline2D,
-  normalizeWorldPolygonToPart,
+  polygonSignedArea2D,
   setPartBounds2D,
 } from './geometry';
 
-function clonePartPoints(part: WoodPart) {
+const polygonClipping: typeof polygonClippingNs =
+  (polygonClippingNs as unknown as { default?: typeof polygonClippingNs })
+    .default ?? polygonClippingNs;
+
+function clonePartPoints(part: WoodPart): Point2D[] | undefined {
   return part.points ? part.points.map((p) => ({ u: p.u, v: p.v })) : undefined;
+}
+
+function clonePartHoles(part: WoodPart): Point2D[][] | undefined {
+  return part.holes && part.holes.length > 0
+    ? part.holes.map((ring) => ring.map((p) => ({ u: p.u, v: p.v })))
+    : undefined;
+}
+
+function partPieceSuffix(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+function sortPartsInPlane(parts: WoodPart[], plane: PlaneId): WoodPart[] {
+  return [...parts].sort((a, b) => {
+    const ba = getPartBounds2D(a, plane);
+    const bb = getPartBounds2D(b, plane);
+    if (Math.abs(ba.u - bb.u) > 0.5) {
+      return ba.u - bb.u;
+    }
+    return ba.v - bb.v;
+  });
+}
+
+function toClosedRing(pts: readonly WorldPoint2D[]): Ring {
+  if (pts.length === 0) return [];
+  const ring: Ring = pts.map((p) => [p.u, p.v]);
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+  if (first[0] !== last[0] || first[1] !== last[1]) {
+    ring.push([first[0], first[1]]);
+  }
+  return ring;
+}
+
+function fromClosedRing(ring: Ring): WorldPoint2D[] {
+  if (ring.length === 0) return [];
+  const limit =
+    ring.length > 1 &&
+    ring[0][0] === ring[ring.length - 1][0] &&
+    ring[0][1] === ring[ring.length - 1][1]
+      ? ring.length - 1
+      : ring.length;
+  const pts: WorldPoint2D[] = [];
+  for (let i = 0; i < limit; i++) {
+    pts.push({ u: ring[i][0], v: ring[i][1] });
+  }
+  return pts;
+}
+
+function multiPolygonNetArea(multi: MultiPolygon): number {
+  let total = 0;
+  for (const poly of multi) {
+    if (poly.length === 0) continue;
+    total += Math.abs(polygonSignedArea2D(fromClosedRing(poly[0])));
+    for (let i = 1; i < poly.length; i++) {
+      total -= Math.abs(polygonSignedArea2D(fromClosedRing(poly[i])));
+    }
+  }
+  return total;
+}
+
+/**
+ * Builds a counter-clockwise 2D circle polygon in world coordinates `(u, v)`.
+ */
+export function createCirclePolygon2D(
+  centerU: number,
+  centerV: number,
+  radiusMm: number,
+  segments = 32
+): WorldPoint2D[] {
+  if (
+    !Number.isFinite(centerU) ||
+    !Number.isFinite(centerV) ||
+    !Number.isFinite(radiusMm) ||
+    radiusMm <= 0
+  ) {
+    return [];
+  }
+  const segs = Math.max(8, Math.round(segments));
+  const pts: WorldPoint2D[] = [];
+  for (let i = 0; i < segs; i++) {
+    const theta = (2 * Math.PI * i) / segs;
+    pts.push({
+      u: centerU + radiusMm * Math.cos(theta),
+      v: centerV + radiusMm * Math.sin(theta),
+    });
+  }
+  return pts;
+}
+
+/**
+ * Builds a counter-clockwise 2D axis-aligned rectangle polygon in world coordinates `(u, v)`.
+ */
+export function createRectPolygon2D(
+  u: number,
+  v: number,
+  uSpan: number,
+  vSpan: number
+): WorldPoint2D[] {
+  if (
+    !Number.isFinite(u) ||
+    !Number.isFinite(v) ||
+    !Number.isFinite(uSpan) ||
+    !Number.isFinite(vSpan)
+  ) {
+    return [];
+  }
+  const minU = uSpan >= 0 ? u : u + uSpan;
+  const minV = vSpan >= 0 ? v : v + vSpan;
+  const w = Math.abs(uSpan);
+  const h = Math.abs(vSpan);
+  if (w <= 0 || h <= 0) {
+    return [];
+  }
+  return [
+    { u: minU, v: minV },
+    { u: minU + w, v: minV },
+    { u: minU + w, v: minV + h },
+    { u: minU, v: minV + h },
+  ];
+}
+
+/**
+ * Subtracts a 2D cutter polygon `cutterWorld` from `part` in `plane` using boolean polygon difference.
+ * - Punches interior holes (drilled circles, mortises, windows)
+ * - Carves edge/corner notches and rabbits
+ * - Splits a board into 2+ independent pieces (`A`, `B`, ...) if the cut severs it completely
+ * - Returns `[]` if the cutter completely removes the part
+ * - Returns `[part]` untouched if the cutter misses the part
+ */
+export function cutPartWithPolygon2D(
+  part: WoodPart,
+  plane: PlaneId,
+  cutterWorld: WorldPoint2D[]
+): WoodPart[] {
+  const cutterPts = cutterWorld.filter(
+    (p) => Number.isFinite(p.u) && Number.isFinite(p.v)
+  );
+  if (cutterPts.length < 3) {
+    return [part];
+  }
+
+  const cutterSignedArea = polygonSignedArea2D(cutterPts);
+  const cutterArea = Math.abs(cutterSignedArea);
+  if (cutterArea <= 1e-3) {
+    return [part];
+  }
+
+  let cMinU = Infinity;
+  let cMaxU = -Infinity;
+  let cMinV = Infinity;
+  let cMaxV = -Infinity;
+  for (const p of cutterPts) {
+    if (p.u < cMinU) cMinU = p.u;
+    if (p.u > cMaxU) cMaxU = p.u;
+    if (p.v < cMinV) cMinV = p.v;
+    if (p.v > cMaxV) cMaxV = p.v;
+  }
+
+  const b = getPartBounds2D(part, plane);
+  const eps = 1e-4;
+
+  // Quick AABB overlap pre-check
+  if (
+    cMaxU <= b.u + eps ||
+    cMinU >= b.u + b.uSpan - eps ||
+    cMaxV <= b.v + eps ||
+    cMinV >= b.v + b.vSpan - eps
+  ) {
+    return [part];
+  }
+
+  const isOrthogonalNonBox =
+    part.shape !== 'box' && part.extrudePlane !== plane;
+
+  if (isOrthogonalNonBox) {
+    const planeMeta = PLANE_META[plane];
+    const extrudeMeta = PLANE_META[part.extrudePlane];
+    const cutterBoxArea = (cMaxU - cMinU) * (cMaxV - cMinV);
+    const isAxisAlignedRectCutter =
+      cutterBoxArea > 0 &&
+      Math.abs(cutterArea - cutterBoxArea) <= cutterBoxArea * 0.02;
+
+    if (!isAxisAlignedRectCutter) {
+      return [part];
+    }
+
+    const trimAlongU =
+      planeMeta.uAxis === extrudeMeta.wAxis &&
+      cMinV <= b.v + eps &&
+      cMaxV >= b.v + b.vSpan - eps;
+    const trimAlongV =
+      planeMeta.vAxis === extrudeMeta.wAxis &&
+      cMinU <= b.u + eps &&
+      cMaxU >= b.u + b.uSpan - eps;
+
+    if (!trimAlongU && !trimAlongV) {
+      return [part];
+    }
+
+    const segStart = trimAlongU ? b.u : b.v;
+    const segEnd = segStart + (trimAlongU ? b.uSpan : b.vSpan);
+    const cutStart = trimAlongU ? cMinU : cMinV;
+    const cutEnd = trimAlongU ? cMaxU : cMaxV;
+
+    const intervals: Array<[number, number]> = [];
+    const lowEnd = Math.min(segEnd, cutStart);
+    if (lowEnd - segStart >= 1) {
+      intervals.push([segStart, lowEnd]);
+    }
+    const highStart = Math.max(segStart, cutEnd);
+    if (segEnd - highStart >= 1) {
+      intervals.push([highStart, segEnd]);
+    }
+
+    if (intervals.length === 0) {
+      return [];
+    }
+
+    return intervals.map(([start, end], idx) => {
+      const span = end - start;
+      const updated = setPartBounds2D(
+        part,
+        plane,
+        trimAlongU ? { u: start, uSpan: span } : { v: start, vSpan: span }
+      );
+      return {
+        ...updated,
+        id: intervals.length === 1 ? part.id : createId('part'),
+        name:
+          intervals.length === 1
+            ? part.name
+            : `${part.name} ${partPieceSuffix(idx)}`,
+        points: clonePartPoints(part),
+        holes: clonePartHoles(part),
+      };
+    });
+  }
+
+  const outerOutline = getPartWorldOutline2D(part, plane, 36);
+  if (outerOutline.length < 3) {
+    return [part];
+  }
+  const holeOutlines = getPartWorldHoles2D(part, plane);
+
+  const ccwCutter =
+    cutterSignedArea < 0 ? [...cutterPts].reverse() : cutterPts;
+  const subjectPoly: Polygon = [
+    toClosedRing(outerOutline),
+    ...holeOutlines.map(toClosedRing),
+  ];
+  const cutterPoly: Polygon = [toClosedRing(ccwCutter)];
+
+  let intersectionMulti: MultiPolygon;
+  let diffMulti: MultiPolygon;
+  try {
+    intersectionMulti = polygonClipping.intersection(subjectPoly, cutterPoly);
+    if (
+      intersectionMulti.length === 0 ||
+      multiPolygonNetArea(intersectionMulti) <= 1e-3
+    ) {
+      return [part];
+    }
+    diffMulti = polygonClipping.difference(subjectPoly, cutterPoly);
+  } catch {
+    return [part];
+  }
+
+  if (diffMulti.length === 0) {
+    return [];
+  }
+
+  const pieces: WoodPart[] = [];
+  for (const poly of diffMulti) {
+    if (poly.length === 0) continue;
+    const outerWorld = fromClosedRing(poly[0]);
+    const holesWorld = poly.slice(1).map(fromClosedRing);
+    const built = buildWorldPolygonPartWithHoles(
+      part,
+      plane,
+      outerWorld,
+      holesWorld
+    );
+    if (built) {
+      pieces.push(built);
+    }
+  }
+
+  if (pieces.length === 0) {
+    return [];
+  }
+
+  if (pieces.length === 1) {
+    return [
+      {
+        ...pieces[0],
+        id: part.id,
+        name: part.name,
+      },
+    ];
+  }
+
+  const sorted = sortPartsInPlane(pieces, plane);
+  return sorted.map((piece, idx) => ({
+    ...piece,
+    id: createId('part'),
+    name: `${part.name} ${partPieceSuffix(idx)}`,
+  }));
 }
 
 /**
@@ -35,6 +352,7 @@ export function duplicateParts(
     y: part.y + dy,
     z: part.z + dz,
     points: clonePartPoints(part),
+    holes: clonePartHoles(part),
   }));
 }
 
@@ -42,8 +360,8 @@ export function duplicateParts(
  * Reflects all given parts across their collective 2D bounding box center in `plane`.
  * - `horizontal` flips `u`
  * - `vertical` flips `v`
- * Also flips `part.points` when `part.shape === 'polygon'` and `part.extrudePlane` shares
- * the reflected 3D world axis, reversing vertex order so CCW winding is preserved.
+ * Also flips `part.points` (preserving CCW winding) and `part.holes` (preserving CW winding)
+ * when `part.shape === 'polygon'` and `part.extrudePlane` shares the reflected 3D world axis.
  */
 export function reflectPartsInPlane(
   parts: WoodPart[],
@@ -75,16 +393,27 @@ export function reflectPartsInPlane(
     const nextV = axis === 'vertical' ? minV + maxV - (b.v + b.vSpan) : b.v;
 
     let nextPoints = clonePartPoints(part);
+    let nextHoles = clonePartHoles(part);
     if (part.shape === 'polygon' && nextPoints && nextPoints.length >= 3) {
       const extrudeMeta = PLANE_META[part.extrudePlane];
       if (extrudeMeta.uAxis === worldAxisFlipped) {
         nextPoints = nextPoints
           .map((pt) => ({ u: 1 - pt.u, v: pt.v }))
           .reverse();
+        if (nextHoles) {
+          nextHoles = nextHoles.map((ring) =>
+            ring.map((pt) => ({ u: 1 - pt.u, v: pt.v })).reverse()
+          );
+        }
       } else if (extrudeMeta.vAxis === worldAxisFlipped) {
         nextPoints = nextPoints
           .map((pt) => ({ u: pt.u, v: 1 - pt.v }))
           .reverse();
+        if (nextHoles) {
+          nextHoles = nextHoles.map((ring) =>
+            ring.map((pt) => ({ u: pt.u, v: 1 - pt.v })).reverse()
+          );
+        }
       }
     }
 
@@ -92,6 +421,7 @@ export function reflectPartsInPlane(
     return {
       ...updated,
       points: nextPoints,
+      holes: nextHoles,
     };
   });
 }
@@ -194,13 +524,15 @@ export function mirrorCopyPartsInPlane(
       ...moved,
       id: createId('part'),
       name: buildMirrorName(part.name, worldAxisFlipped),
+      points: clonePartPoints(part),
+      holes: clonePartHoles(part),
     };
   });
 }
 
 /**
  * Rotates parts by 90 degrees around their collective 2D bounding-box center in `plane`,
- * swapping `uSpan` and `vSpan` and rotating normalized `points` when `part.extrudePlane === plane`.
+ * swapping `uSpan` and `vSpan` and rotating normalized `points` & `holes` when `part.extrudePlane === plane`.
  */
 export function rotateParts90InPlane(
   parts: WoodPart[],
@@ -240,15 +572,19 @@ export function rotateParts90InPlane(
     const nextV = rotCenterV - nextVSpan * 0.5;
 
     let nextPoints = clonePartPoints(part);
+    let nextHoles = clonePartHoles(part);
     if (
       part.shape === 'polygon' &&
       part.extrudePlane === plane &&
       nextPoints &&
       nextPoints.length >= 3
     ) {
-      nextPoints = nextPoints.map((pt) =>
-        clockwise ? { u: pt.v, v: 1 - pt.u } : { u: 1 - pt.v, v: pt.u }
-      );
+      const rotateNormPt = (pt: Point2D): Point2D =>
+        clockwise ? { u: pt.v, v: 1 - pt.u } : { u: 1 - pt.v, v: pt.u };
+      nextPoints = nextPoints.map(rotateNormPt);
+      if (nextHoles) {
+        nextHoles = nextHoles.map((ring) => ring.map(rotateNormPt));
+      }
     }
 
     const rotated = setPartBounds2D(part, plane, {
@@ -261,6 +597,7 @@ export function rotateParts90InPlane(
     return {
       ...rotated,
       points: nextPoints,
+      holes: nextHoles,
     };
   });
 }
@@ -272,55 +609,49 @@ export function dropPartsToFloor(parts: WoodPart[]): WoodPart[] {
   if (parts.length === 0) return [];
   const minY = Math.min(...parts.map((p) => p.y));
   if (Math.abs(minY) < 1e-9) {
-    return parts.map((p) => ({ ...p, y: p.y === 0 ? 0 : p.y, points: clonePartPoints(p) }));
+    return parts.map((p) => ({
+      ...p,
+      y: p.y === 0 ? 0 : p.y,
+      points: clonePartPoints(p),
+      holes: clonePartHoles(p),
+    }));
   }
   return parts.map((p) => ({
     ...p,
     y: p.y - minY,
     points: clonePartPoints(p),
+    holes: clonePartHoles(p),
   }));
 }
 
-/**
- * Sutherland-Hodgman polygon half-plane clipper (`signedDist(p) >= 0`).
- */
-function clipPolygonHalfPlane(
-  poly: readonly WorldPoint2D[],
-  signedDist: (p: WorldPoint2D) => number
+function buildHalfPlaneQuad(
+  originU: number,
+  originV: number,
+  tu: number,
+  tv: number,
+  nu: number,
+  nv: number,
+  extent: number
 ): WorldPoint2D[] {
-  if (poly.length < 3) return [];
-  const out: WorldPoint2D[] = [];
-  const eps = 1e-7;
-
-  for (let i = 0; i < poly.length; i++) {
-    const curr = poly[i];
-    const prev = poly[(i + poly.length - 1) % poly.length];
-    const dCurr = signedDist(curr);
-    const dPrev = signedDist(prev);
-    const currInside = dCurr >= -eps;
-    const prevInside = dPrev >= -eps;
-
-    if (currInside !== prevInside) {
-      const denom = dPrev - dCurr;
-      const t = Math.abs(denom) < 1e-12 ? 0.5 : dPrev / denom;
-      const clamped = Math.max(0, Math.min(1, t));
-      out.push({
-        u: prev.u + (curr.u - prev.u) * clamped,
-        v: prev.v + (curr.v - prev.v) * clamped,
-      });
-    }
-    if (currInside) {
-      out.push(curr);
-    }
-  }
-
-  return out;
+  return [
+    { u: originU - tu * extent, v: originV - tv * extent },
+    { u: originU + tu * extent, v: originV + tv * extent },
+    {
+      u: originU + tu * extent + nu * extent,
+      v: originV + tv * extent + nv * extent,
+    },
+    {
+      u: originU - tu * extent + nu * extent,
+      v: originV - tv * extent + nv * extent,
+    },
+  ];
 }
 
 /**
  * Splits a `WoodPart` along a 2D saw line `lineStart -> lineEnd` in `plane` with optional saw kerf.
- * Returns `[partA, partB]` with new IDs and `"${part.name} A"` / `"${part.name} B"` names when
- * the line cleanly divides the part into two valid pieces, or `[part]` otherwise.
+ * Preserves interior cutout holes and handles concave/multi-piece saw splits cleanly.
+ * Returns `[partA, partB, ...]` with fresh IDs and `"${part.name} A"` / `"${part.name} B"` names when
+ * the line divides the part across both sides of the saw blade, or `[part]` otherwise.
  */
 export function splitPartByLine2D(
   part: WoodPart,
@@ -362,46 +693,88 @@ export function splitPartByLine2D(
   const nv = tu;
   const halfKerf = Math.max(0, kerfMm) * 0.5;
 
-  const signedDist = (p: WorldPoint2D) =>
-    (p.u - midU) * nu + (p.v - midV) * nv;
+  const b = getPartBounds2D(part, plane);
+  const distToCenter = Math.hypot(
+    b.u + b.uSpan * 0.5 - midU,
+    b.v + b.vSpan * 0.5 - midV
+  );
+  const extent = Math.max(b.uSpan, b.vSpan, len, distToCenter) * 4 + 1000;
+
+  const posQuad = buildHalfPlaneQuad(
+    midU + nu * halfKerf,
+    midV + nv * halfKerf,
+    tu,
+    tv,
+    nu,
+    nv,
+    extent
+  );
+  const negQuad = buildHalfPlaneQuad(
+    midU - nu * halfKerf,
+    midV - nv * halfKerf,
+    -tu,
+    -tv,
+    -nu,
+    -nv,
+    extent
+  );
 
   const outline = getPartWorldOutline2D(part, plane, 36);
-  const polyPositive = clipPolygonHalfPlane(
-    outline,
-    (p) => signedDist(p) - halfKerf
-  );
-  const polyNegative = clipPolygonHalfPlane(
-    outline,
-    (p) => -signedDist(p) - halfKerf
-  );
+  if (outline.length < 3) return [part];
+  const holes = getPartWorldHoles2D(part, plane);
 
-  const rawPos = normalizeWorldPolygonToPart(part, plane, polyPositive);
-  const rawNeg = normalizeWorldPolygonToPart(part, plane, polyNegative);
+  const subjectPoly: Polygon = [
+    toClosedRing(outline),
+    ...holes.map(toClosedRing),
+  ];
 
-  if (!rawPos || !rawNeg) {
+  let posMulti: MultiPolygon;
+  let negMulti: MultiPolygon;
+  try {
+    posMulti = polygonClipping.intersection(subjectPoly, [
+      toClosedRing(posQuad),
+    ]);
+    negMulti = polygonClipping.intersection(subjectPoly, [
+      toClosedRing(negQuad),
+    ]);
+  } catch {
     return [part];
   }
 
-  const bPos = getPartBounds2D(rawPos, plane);
-  const bNeg = getPartBounds2D(rawNeg, plane);
-  const posFirst =
-    Math.abs(bPos.u - bNeg.u) > 0.5 ? bPos.u < bNeg.u : bPos.v <= bNeg.v;
+  const posPieces: WoodPart[] = [];
+  for (const poly of posMulti) {
+    if (poly.length === 0) continue;
+    const built = buildWorldPolygonPartWithHoles(
+      part,
+      plane,
+      fromClosedRing(poly[0]),
+      poly.slice(1).map(fromClosedRing)
+    );
+    if (built) posPieces.push(built);
+  }
 
-  const first = posFirst ? rawPos : rawNeg;
-  const second = posFirst ? rawNeg : rawPos;
+  const negPieces: WoodPart[] = [];
+  for (const poly of negMulti) {
+    if (poly.length === 0) continue;
+    const built = buildWorldPolygonPartWithHoles(
+      part,
+      plane,
+      fromClosedRing(poly[0]),
+      poly.slice(1).map(fromClosedRing)
+    );
+    if (built) negPieces.push(built);
+  }
 
-  return [
-    {
-      ...first,
-      id: createId('part'),
-      name: `${part.name} A`,
-    },
-    {
-      ...second,
-      id: createId('part'),
-      name: `${part.name} B`,
-    },
-  ];
+  if (posPieces.length === 0 || negPieces.length === 0) {
+    return [part];
+  }
+
+  const allPieces = sortPartsInPlane([...posPieces, ...negPieces], plane);
+  return allPieces.map((piece, idx) => ({
+    ...piece,
+    id: createId('part'),
+    name: `${part.name} ${partPieceSuffix(idx)}`,
+  }));
 }
 
 /**
@@ -432,7 +805,7 @@ export function splitPartEqualSlices(
   }
 
   const slices: WoodPart[] = [];
-  let remainder = part;
+  let remainders: WoodPart[] = [part];
 
   for (let i = 1; i < n; i++) {
     const cutCoord = startCoord + i * sliceSpan + (i - 0.5) * gap;
@@ -445,28 +818,50 @@ export function splitPartEqualSlices(
         ? { u: cutCoord, v: b.v + b.vSpan + 20 }
         : { u: b.u + b.uSpan + 20, v: cutCoord };
 
-    const splitResult = splitPartByLine2D(
-      remainder,
-      plane,
-      lineStart,
-      lineEnd,
-      gap
-    );
-    if (splitResult.length !== 2) {
+    const nextRemainders: WoodPart[] = [];
+    for (const rem of remainders) {
+      const splitResult = splitPartByLine2D(
+        rem,
+        plane,
+        lineStart,
+        lineEnd,
+        gap
+      );
+      if (splitResult.length < 2) {
+        const rb = getPartBounds2D(rem, plane);
+        const center =
+          axis === 'vertical' ? rb.u + rb.uSpan * 0.5 : rb.v + rb.vSpan * 0.5;
+        if (center <= cutCoord) {
+          slices.push(rem);
+        } else {
+          nextRemainders.push(rem);
+        }
+      } else {
+        for (const piece of splitResult) {
+          const pb = getPartBounds2D(piece, plane);
+          const center =
+            axis === 'vertical' ? pb.u + pb.uSpan * 0.5 : pb.v + pb.vSpan * 0.5;
+          if (center <= cutCoord) {
+            slices.push(piece);
+          } else {
+            nextRemainders.push(piece);
+          }
+        }
+      }
+    }
+    remainders = nextRemainders;
+    if (remainders.length === 0) {
       break;
     }
-
-    const [pieceLow, pieceHigh] = splitResult;
-    slices.push(pieceLow);
-    remainder = pieceHigh;
   }
 
-  slices.push(remainder);
+  slices.push(...remainders);
   if (slices.length < 2) {
     return [part];
   }
 
-  return slices.map((slice, idx) => ({
+  const ordered = sortPartsInPlane(slices, plane);
+  return ordered.map((slice, idx) => ({
     ...slice,
     id: createId('part'),
     name: `${part.name} ${idx + 1}`,

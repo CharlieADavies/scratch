@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   STARTER_TEMPLATES,
+  buildWorldPolygonPartWithHoles,
   computeAssemblyBounds,
+  createCirclePolygon2D,
   createDefaultProject,
   createId,
   createPresetShapePart,
+  createRectPolygon2D,
+  cutPartWithPolygon2D,
   dropPartsToFloor,
   duplicateParts,
   formatLength,
   getPartBounds2D,
+  getPartSvgPath2D,
+  getPartWorldHoles2D,
   getPartWorldOutline2D,
   hitTestPart2D,
   hollowLumpIntoPanels,
@@ -658,6 +664,12 @@ describe('starter templates', () => {
               getPartWorldOutline2D(part, part.extrudePlane)
             );
             expect(area).toBeGreaterThan(0);
+            const worldHoles = getPartWorldHoles2D(part, part.extrudePlane);
+            for (const holeRing of worldHoles) {
+              expect(holeRing.length).toBeGreaterThanOrEqual(3);
+              // Hole rings must have clockwise winding (< 0 signed area)
+              expect(polygonSignedArea2D(holeRing)).toBeLessThan(0);
+            }
           }
         }
 
@@ -670,5 +682,343 @@ describe('starter templates', () => {
         }
       }
     }
+
+    // Verify Birdhouse Stage 2 has single Front Wall with real Ø 36mm 32-pt entrance hole
+    const birdhouseStage2 = defaultProj.stages[1];
+    expect(birdhouseStage2.name).toBe('2. Cut Boards');
+    const frontWall = birdhouseStage2.parts.find((p) => p.name === 'Front Wall');
+    const backWall = birdhouseStage2.parts.find((p) => p.name === 'Back Wall');
+    expect(frontWall).toBeDefined();
+    expect(backWall).toBeDefined();
+    expect(frontWall!.holes).toHaveLength(1);
+    expect(frontWall!.holes![0]).toHaveLength(32);
+    // Clicking right through the Ø 36mm entrance hole at (100, 140) misses Front Wall and hits Back Wall!
+    expect(hitTestPart2D(frontWall!, 'front', { u: 100, v: 140 })).toBe(false);
+    expect(hitTestPart2D(frontWall!, 'front', { u: 60, v: 140 })).toBe(true);
+    expect(hitTestPart2D(backWall!, 'front', { u: 100, v: 140 })).toBe(true);
+
+    // Verify Step Stool side boards have real semicircular floor arch cutouts
+    const stoolTpl = STARTER_TEMPLATES.find((t) => t.id === 'step-stool')!;
+    const stoolProj = stoolTpl.createProject();
+    const leftSide = stoolProj.stages[0].parts.find(
+      (p) => p.name === 'Left Side Board'
+    );
+    expect(leftSide).toBeDefined();
+    // Point under the bottom arch (Z=190, Y=40) is cut out; front & rear feet hit solid wood
+    expect(hitTestPart2D(leftSide!, 'side', { u: 190, v: 40 })).toBe(false);
+    expect(hitTestPart2D(leftSide!, 'side', { u: 50, v: 20 })).toBe(true);
+    expect(hitTestPart2D(leftSide!, 'side', { u: 330, v: 20 })).toBe(true);
+  });
+});
+
+describe('subtractive 2D cutting & hole operations', () => {
+  it('drills circular holes, builds compound SVG paths, and allows hit-testing through holes', () => {
+    const board = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 200,
+      vSpan: 120,
+      w: 0,
+      wSpan: 18,
+      texture: 'light-wood',
+      name: 'Face Board',
+    });
+
+    const drillCircle = createCirclePolygon2D(100, 60, 20, 32);
+    expect(drillCircle).toHaveLength(32);
+    expect(polygonSignedArea2D(drillCircle)).toBeGreaterThan(0);
+
+    const cutResult = cutPartWithPolygon2D(board, 'front', drillCircle);
+    expect(cutResult).toHaveLength(1);
+    const drilled = cutResult[0];
+    // Single resulting piece preserves ID and name for smooth selection
+    expect(drilled.id).toBe(board.id);
+    expect(drilled.name).toBe('Face Board');
+    expect(drilled.shape).toBe('polygon');
+    expect(drilled.extrudePlane).toBe('front');
+    expect(drilled.holes).toHaveLength(1);
+    expect(drilled.holes![0]).toHaveLength(32);
+
+    // World holes appear in extrudePlane and return [] in orthogonal planes
+    const frontHoles = getPartWorldHoles2D(drilled, 'front');
+    expect(frontHoles).toHaveLength(1);
+    expect(polygonSignedArea2D(frontHoles[0])).toBeLessThan(0);
+    expect(getPartWorldHoles2D(drilled, 'side')).toEqual([]);
+    expect(getPartWorldHoles2D(drilled, 'top')).toEqual([]);
+
+    // Compound SVG path has 2 closed subpaths (M ... Z M ... Z) in front view, 1 in side view
+    const svgPathFront = getPartSvgPath2D(drilled, 'front', (u, v) => ({
+      x: u,
+      y: -v,
+    }));
+    expect((svgPathFront.match(/Z/g) ?? []).length).toBe(2);
+    const svgPathSide = getPartSvgPath2D(drilled, 'side');
+    expect((svgPathSide.match(/Z/g) ?? []).length).toBe(1);
+
+    // Hit-test hits solid wood around the hole, misses strictly inside the hole
+    expect(hitTestPart2D(drilled, 'front', { u: 100, v: 60 })).toBe(false);
+    expect(hitTestPart2D(drilled, 'front', { u: 110, v: 65 })).toBe(false);
+    expect(hitTestPart2D(drilled, 'front', { u: 30, v: 60 })).toBe(true);
+    // Rim of hole is boundary of wood -> still hits
+    expect(hitTestPart2D(drilled, 'front', { u: 120, v: 60 })).toBe(true);
+
+    // Non-intersecting cut (outside bounds or inside the existing hole!) returns original part untouched
+    const missedOutside = cutPartWithPolygon2D(
+      drilled,
+      'front',
+      createRectPolygon2D(300, 300, 40, 40)
+    );
+    expect(missedOutside).toHaveLength(1);
+    expect(missedOutside[0]).toBe(drilled);
+
+    const missedInsideHole = cutPartWithPolygon2D(
+      drilled,
+      'front',
+      createCirclePolygon2D(100, 60, 8, 16)
+    );
+    expect(missedInsideHole).toHaveLength(1);
+    expect(missedInsideHole[0]).toBe(drilled);
+  });
+
+  it('carves corner notches, trims full edges back to boxes, severs boards into A/B pieces, and removes wholly cut parts', () => {
+    const panel = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 10,
+      v: 20,
+      uSpan: 200,
+      vSpan: 100,
+      w: 0,
+      wSpan: 18,
+      texture: 'medium-wood',
+      name: 'Carcass Side',
+    });
+
+    // 1. Corner notch (50x40 cut out of top-right corner) -> 6-vertex L-polygon, 0 interior holes
+    const notchedRes = cutPartWithPolygon2D(
+      panel,
+      'front',
+      createRectPolygon2D(160, 80, 60, 50)
+    );
+    expect(notchedRes).toHaveLength(1);
+    expect(notchedRes[0].id).toBe(panel.id);
+    expect(notchedRes[0].shape).toBe('polygon');
+    expect(notchedRes[0].points).toHaveLength(6);
+    expect(notchedRes[0].holes).toBeUndefined();
+    expect(
+      polygonSignedArea2D(getPartWorldOutline2D(notchedRes[0], 'front'))
+    ).toBeCloseTo(200 * 100 - 50 * 40, 3);
+
+    // 2. Clean rectangular trim across full width -> simplifies cleanly back to shape: 'box'!
+    const trimmedRes = cutPartWithPolygon2D(
+      panel,
+      'front',
+      createRectPolygon2D(0, 90, 250, 50)
+    );
+    expect(trimmedRes).toHaveLength(1);
+    expect(trimmedRes[0].shape).toBe('box');
+    expect(trimmedRes[0].height).toBeCloseTo(70, 4);
+    expect(trimmedRes[0].y).toBeCloseTo(20, 4);
+
+    // 3. Severing cut completely across height -> splits into two boxes 'Carcass Side A' and 'Carcass Side B'
+    const severed = cutPartWithPolygon2D(
+      panel,
+      'front',
+      createRectPolygon2D(90, 0, 40, 150)
+    );
+    expect(severed).toHaveLength(2);
+    expect(severed[0].id).not.toBe(panel.id);
+    expect(severed[1].id).not.toBe(panel.id);
+    expect(severed[0].name).toBe('Carcass Side A');
+    expect(severed[1].name).toBe('Carcass Side B');
+    expect(severed[0].shape).toBe('box');
+    expect(severed[1].shape).toBe('box');
+    expect(severed[0].x).toBeCloseTo(10, 4);
+    expect(severed[0].width).toBeCloseTo(80, 4);
+    expect(severed[1].x).toBeCloseTo(130, 4);
+    expect(severed[1].width).toBeCloseTo(80, 4);
+
+    // 4. Cutter covering entire part -> returns []
+    const obliterated = cutPartWithPolygon2D(
+      panel,
+      'front',
+      createRectPolygon2D(0, 0, 300, 200)
+    );
+    expect(obliterated).toEqual([]);
+
+    // 5. Orthogonal cylinder length cut in 'side' view preserves cylinder shape
+    const dowel = createPresetShapePart({
+      shapeKind: 'cylinder',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 24,
+      vSpan: 24,
+      w: 0,
+      wSpan: 100,
+      texture: 'dark-wood',
+      name: 'Peg',
+    });
+    const shortenedPeg = cutPartWithPolygon2D(
+      dowel,
+      'side',
+      createRectPolygon2D(70, -10, 40, 50)
+    );
+    expect(shortenedPeg).toHaveLength(1);
+    expect(shortenedPeg[0].shape).toBe('cylinder');
+    expect(shortenedPeg[0].depth).toBeCloseTo(70, 4);
+  });
+
+  it('preserves drilled holes and handles multi-piece concave splits during splitPartByLine2D', () => {
+    let board = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 200,
+      vSpan: 100,
+      w: 0,
+      wSpan: 18,
+      texture: 'medium-wood',
+      name: 'Jig',
+    });
+
+    // Drill two holes at u=50 and u=150
+    [board] = cutPartWithPolygon2D(
+      board,
+      'front',
+      createCirclePolygon2D(50, 50, 15, 24)
+    );
+    [board] = cutPartWithPolygon2D(
+      board,
+      'front',
+      createCirclePolygon2D(150, 50, 15, 24)
+    );
+    expect(board.holes).toHaveLength(2);
+
+    // Saw vertically between the two holes at u=100 with 2mm kerf
+    const halves = splitPartByLine2D(
+      board,
+      'front',
+      { u: 100, v: -20 },
+      { u: 100, v: 120 },
+      2
+    );
+    expect(halves).toHaveLength(2);
+    expect(halves[0].name).toBe('Jig A');
+    expect(halves[1].name).toBe('Jig B');
+    expect(halves[0].holes).toHaveLength(1);
+    expect(halves[1].holes).toHaveLength(1);
+    expect(hitTestPart2D(halves[0], 'front', { u: 50, v: 50 })).toBe(false);
+    expect(hitTestPart2D(halves[1], 'front', { u: 150, v: 50 })).toBe(false);
+    expect(hitTestPart2D(halves[0], 'front', { u: 20, v: 50 })).toBe(true);
+    expect(hitTestPart2D(halves[1], 'front', { u: 180, v: 50 })).toBe(true);
+
+    // Sawing right through the center of Jig A's hole at u=50 opens the hole into 2 semicircular edge notches
+    const splitThroughHole = splitPartByLine2D(
+      halves[0],
+      'front',
+      { u: 50, v: -10 },
+      { u: 50, v: 120 },
+      0
+    );
+    expect(splitThroughHole).toHaveLength(2);
+    expect(splitThroughHole[0].holes).toBeUndefined();
+    expect(splitThroughHole[1].holes).toBeUndefined();
+
+    // Sawing horizontally across a U-shaped arch legs yields 3 separate pieces (2 feet + 1 upper arch)
+    const [archBoard] = cutPartWithPolygon2D(
+      createPresetShapePart({
+        shapeKind: 'box',
+        plane: 'front',
+        u: 0,
+        v: 0,
+        uSpan: 200,
+        vSpan: 120,
+        w: 0,
+        wSpan: 18,
+        texture: 'light-wood',
+        name: 'Arch',
+      }),
+      'front',
+      createRectPolygon2D(50, -10, 100, 80)
+    );
+    const threePieces = splitPartByLine2D(
+      archBoard,
+      'front',
+      { u: -10, v: 35 },
+      { u: 210, v: 35 },
+      0
+    );
+    expect(threePieces).toHaveLength(3);
+    expect(threePieces.map((p) => p.name)).toEqual([
+      'Arch A',
+      'Arch B',
+      'Arch C',
+    ]);
+  });
+
+  it('clones, reflects, mirror-copies, and rotates holes while preserving CW hole winding', () => {
+    const base = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 120,
+      vSpan: 80,
+      w: 0,
+      wSpan: 18,
+      texture: 'medium-wood',
+      name: 'Left Bracket',
+    });
+    // Drill an off-center hole at (u=30, v=25)
+    const [holed] = cutPartWithPolygon2D(
+      base,
+      'front',
+      createCirclePolygon2D(30, 25, 10, 20)
+    );
+    expect(holed.holes).toHaveLength(1);
+
+    // Duplicate deep-clones holes
+    const [dup] = duplicateParts([holed], { x: 10, y: 5, z: 0 });
+    expect(dup.holes).toHaveLength(1);
+    expect(dup.holes![0]).not.toBe(holed.holes![0]);
+    expect(hitTestPart2D(dup, 'front', { u: 40, v: 30 })).toBe(false);
+
+    // Reflect horizontally in front plane moves hole from u=30 to u=90 and preserves CW hole winding
+    const [reflected] = reflectPartsInPlane([holed], 'front', 'horizontal');
+    expect(hitTestPart2D(reflected, 'front', { u: 90, v: 25 })).toBe(false);
+    expect(hitTestPart2D(reflected, 'front', { u: 30, v: 25 })).toBe(true);
+    const reflectedHoleWorld = getPartWorldHoles2D(reflected, 'front')[0];
+    expect(polygonSignedArea2D(reflectedHoleWorld)).toBeLessThan(0);
+
+    // Mirror copy right creates Right Bracket at x=120..240 with hole at u=120+90=210
+    const [mirrored] = mirrorCopyPartsInPlane([holed], 'front', 'right', 0);
+    expect(mirrored.name).toBe('Right Bracket');
+    expect(hitTestPart2D(mirrored, 'front', { u: 210, v: 25 })).toBe(false);
+    expect(
+      polygonSignedArea2D(getPartWorldHoles2D(mirrored, 'front')[0])
+    ).toBeLessThan(0);
+
+    // Rotate 90° CW and back 90° CCW preserves hole position and CW winding
+    const [rotCw] = rotateParts90InPlane([holed], 'front', true);
+    expect(rotCw.width).toBe(80);
+    expect(rotCw.height).toBe(120);
+    expect(
+      polygonSignedArea2D(getPartWorldHoles2D(rotCw, 'front')[0])
+    ).toBeLessThan(0);
+
+    const [rotBack] = rotateParts90InPlane([rotCw], 'front', false);
+    expect(hitTestPart2D(rotBack, 'front', { u: 30, v: 25 })).toBe(false);
+    expect(hitTestPart2D(rotBack, 'front', { u: 60, v: 40 })).toBe(true);
+
+    // buildWorldPolygonPartWithHoles rejects near-zero net-area shells (netArea < 2)
+    const outer = createRectPolygon2D(0, 0, 20, 20);
+    const hugeHole = createRectPolygon2D(0.02, 0.02, 19.96, 19.96);
+    expect(
+      buildWorldPolygonPartWithHoles(base, 'front', outer, [hugeHole])
+    ).toBeNull();
   });
 });

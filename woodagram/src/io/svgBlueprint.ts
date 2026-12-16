@@ -2,7 +2,8 @@ import {
   computeAssemblyBounds,
   formatLength,
   getPartBounds2D,
-  getPartWorldOutline2D,
+  getPartSvgPath2D,
+  hitTestPart2D,
 } from '../engine';
 import {
   PLANE_META,
@@ -324,75 +325,90 @@ function getOverallAxisNames(plane: PlaneId): {
 
 function renderPartCalloutLabel(params: {
   part: WoodPart;
-  cx: number;
-  cy: number;
-  screenW: number;
-  screenH: number;
+  plane: PlaneId;
+  bU: number;
+  bV: number;
   uSpanMm: number;
   vSpanMm: number;
+  scale: number;
+  mapU: (u: number) => number;
+  mapV: (v: number) => number;
+  screenW: number;
+  screenH: number;
   unit: DisplayUnit;
   compact?: boolean;
 }): string {
-  const { part, cx, cy, screenW, screenH, uSpanMm, vSpanMm, unit, compact } = params;
+  const {
+    part,
+    plane,
+    bU,
+    bV,
+    uSpanMm,
+    vSpanMm,
+    scale,
+    mapU,
+    mapV,
+    screenW,
+    screenH,
+    unit,
+    compact,
+  } = params;
+
+  // Omit interior labels on small or thin edge-on parts to keep blueprints crisp
+  const minW = compact ? 112 : 96;
+  const minH = compact ? 56 : 48;
+  if (screenW < minW || screenH < minH || scale <= 0) {
+    return '';
+  }
+
   const dimText = `${formatLength(uSpanMm, unit, false)} × ${formatLength(vSpanMm, unit)}`;
   const fontSizeName = compact ? 10.5 : 11.5;
   const fontSizeDim = compact ? 9.5 : 10.5;
 
-  // Case 1: Roomy horizontal 2-line badge inside part
-  if (screenW >= 72 && screenH >= 36) {
-    const maxNameChars = Math.max(8, Math.floor((screenW - 14) / 6.4));
-    const cleanName = truncateText(part.name, maxNameChars);
-    const pillW = Math.min(
-      screenW - 8,
-      Math.max(cleanName.length * 6.5 + 14, dimText.length * 6.2 + 14, 58)
-    );
-    const pillH = compact ? 29 : 32;
+  const maxNameChars = Math.max(8, Math.floor((screenW - 18) / 6.4));
+  const cleanName = truncateText(part.name, maxNameChars);
+  const pillW = Math.min(
+    screenW - 14,
+    Math.max(cleanName.length * 6.5 + 14, dimText.length * 6.2 + 14, 58)
+  );
+  const pillH = compact ? 29 : 32;
 
-    return `
+  const halfWorldW = (pillW * 0.5 + 4) / scale;
+  const halfWorldH = (pillH * 0.5 + 4) / scale;
+  const worldU = bU + uSpanMm * 0.5;
+
+  // Pick an interior anchor that sits cleanly inside solid wood (never overlapping a hole or cutout)
+  const candidateVFractions = [0.5, 0.26, 0.72];
+  let chosenWorldV: number | null = null;
+
+  for (const frac of candidateVFractions) {
+    const worldV = bV + vSpanMm * frac;
+    const samplePts = [
+      { u: worldU, v: worldV },
+      { u: worldU - halfWorldW, v: worldV - halfWorldH },
+      { u: worldU + halfWorldW, v: worldV - halfWorldH },
+      { u: worldU + halfWorldW, v: worldV + halfWorldH },
+      { u: worldU - halfWorldW, v: worldV + halfWorldH },
+    ];
+    if (samplePts.every((pt) => hitTestPart2D(part, plane, pt))) {
+      chosenWorldV = worldV;
+      break;
+    }
+  }
+
+  if (chosenWorldV === null) {
+    return '';
+  }
+
+  const cx = mapU(worldU);
+  const cy = mapV(chosenWorldV);
+
+  return `
       <g class="bp-part-label">
         <rect x="${round2(cx - pillW / 2)}" y="${round2(cy - pillH / 2)}" width="${round2(pillW)}" height="${pillH}" rx="4" fill="#FAF7F0" fill-opacity="0.9" stroke="#C8BEAC" stroke-width="0.8" />
         <text x="${round2(cx)}" y="${round2(cy - 3)}" text-anchor="middle" font-family="${FONT_SANS}" font-size="${fontSizeName}" font-weight="700" fill="#221F1B">${escapeXml(cleanName)}</text>
         <text x="${round2(cx)}" y="${round2(cy + 10.5)}" text-anchor="middle" font-family="${FONT_MONO}" font-size="${fontSizeDim}" font-weight="500" fill="#5E584F">${escapeXml(dimText)}</text>
       </g>`;
-  }
-
-  // Case 2: Horizontal board / strip (wide enough, short height)
-  if (screenW >= 54 && screenH >= 13) {
-    const maxChars = Math.max(7, Math.floor((screenW - 10) / 6));
-    const fullInline = `${part.name} (${dimText})`;
-    const label =
-      fullInline.length <= maxChars
-        ? fullInline
-        : truncateText(part.name, maxChars);
-    const pillW = Math.min(screenW - 4, Math.max(44, label.length * 5.9 + 10));
-    const pillH = Math.min(screenH - 2, 16);
-
-    return `
-      <g class="bp-part-label">
-        <rect x="${round2(cx - pillW / 2)}" y="${round2(cy - pillH / 2)}" width="${round2(pillW)}" height="${round2(pillH)}" rx="3" fill="#FAF7F0" fill-opacity="0.88" />
-        <text x="${round2(cx)}" y="${round2(cy + 3.5)}" text-anchor="middle" font-family="${FONT_SANS}" font-size="9.5" font-weight="600" fill="#221F1B">${escapeXml(label)}</text>
-      </g>`;
-  }
-
-  // Case 3: Vertical upright board / panel seen edge-on (tall enough, narrow width)
-  if (screenH >= 54 && screenW >= 13) {
-    const maxChars = Math.max(7, Math.floor((screenH - 10) / 6));
-    const fullInline = `${part.name} (${dimText})`;
-    const label =
-      fullInline.length <= maxChars
-        ? fullInline
-        : truncateText(part.name, maxChars);
-    const pillW = Math.min(screenH - 4, Math.max(44, label.length * 5.9 + 10));
-    const pillH = Math.min(screenW - 2, 16);
-
-    return `
-      <g class="bp-part-label" transform="translate(${round2(cx)}, ${round2(cy)}) rotate(-90)">
-        <rect x="${round2(-pillW / 2)}" y="${round2(-pillH / 2)}" width="${round2(pillW)}" height="${round2(pillH)}" rx="3" fill="#FAF7F0" fill-opacity="0.88" />
-        <text x="0" y="3.5" text-anchor="middle" font-family="${FONT_SANS}" font-size="9.5" font-weight="600" fill="#221F1B">${escapeXml(label)}</text>
-      </g>`;
-  }
-
-  return '';
 }
 
 function renderPlaneViewport(options: ViewportRenderOptions): string {
@@ -486,18 +502,17 @@ function renderPlaneViewport(options: ViewportRenderOptions): string {
     }
   }
 
-  // Render visible parts in proper depth order
+  // Render visible parts in proper depth order using evenodd compound SVG paths for holes & cutouts
   const partsSvgList: string[] = [];
   for (const part of sortedParts) {
     const preset = TEXTURE_MAP.get(part.texture) ?? TEXTURE_PRESETS[1];
-    const outline = getPartWorldOutline2D(part, plane, 48);
-    if (outline.length < 3) {
+    const pathD = getPartSvgPath2D(part, plane, (u, v) => ({
+      x: round2(mapU(u)),
+      y: round2(mapV(v)),
+    }));
+    if (!pathD) {
       continue;
     }
-
-    const ptsAttr = outline
-      .map((pt) => `${round2(mapU(pt.u))},${round2(mapV(pt.v))}`)
-      .join(' ');
 
     const b = getPartBounds2D(part, plane);
     const sx1 = mapU(b.u);
@@ -507,24 +522,26 @@ function renderPlaneViewport(options: ViewportRenderOptions): string {
 
     const screenW = Math.abs(sx2 - sx1);
     const screenH = Math.abs(sy2 - sy1);
-    const cx = (sx1 + sx2) * 0.5;
-    const cy = (sy1 + sy2) * 0.5;
 
     const labelSvg = renderPartCalloutLabel({
       part,
-      cx,
-      cy,
-      screenW,
-      screenH,
+      plane,
+      bU: b.u,
+      bV: b.v,
       uSpanMm: b.uSpan,
       vSpanMm: b.vSpan,
+      scale,
+      mapU,
+      mapV,
+      screenW,
+      screenH,
       unit,
       compact: compactLabels,
     });
 
     partsSvgList.push(`
       <g class="bp-part" data-part-id="${escapeXml(part.id)}">
-        <polygon points="${ptsAttr}" fill="url(#bp-tex-${part.texture})" stroke="${preset.borderHex}" stroke-width="1.65" stroke-linejoin="round" />
+        <path d="${pathD}" fill-rule="evenodd" fill="url(#bp-tex-${part.texture})" stroke="${preset.borderHex}" stroke-width="1.65" stroke-linejoin="round" />
         ${labelSvg}
       </g>`);
   }

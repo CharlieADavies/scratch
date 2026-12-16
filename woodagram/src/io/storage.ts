@@ -38,6 +38,20 @@ function sanitizePoints(rawPoints: unknown): Point2D[] | undefined {
   return clean.length >= 3 ? clean : undefined;
 }
 
+function sanitizeHoles(rawHoles: unknown): Point2D[][] | undefined {
+  if (!Array.isArray(rawHoles)) {
+    return undefined;
+  }
+  const cleanRings: Point2D[][] = [];
+  for (const rawRing of rawHoles) {
+    const ring = sanitizePoints(rawRing);
+    if (ring && ring.length >= 3) {
+      cleanRings.push(ring);
+    }
+  }
+  return cleanRings.length > 0 ? cleanRings : undefined;
+}
+
 function normalizePart(
   rawPart: unknown,
   stageIndex: number,
@@ -102,11 +116,13 @@ function normalizePart(
       : 'front';
 
   let points = sanitizePoints(rawPart.points);
+  let holes = sanitizeHoles(rawPart.holes);
   if (shape === 'polygon' && !points) {
     shape = 'box';
   }
   if (shape !== 'polygon') {
     points = undefined;
+    holes = undefined;
   }
 
   const part: WoodPart = {
@@ -127,6 +143,9 @@ function normalizePart(
 
   if (points) {
     part.points = points;
+  }
+  if (holes) {
+    part.holes = holes;
   }
 
   return part;

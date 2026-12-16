@@ -52,7 +52,8 @@ function makePolygon(
   depth: number,
   texture: TextureId,
   extrudePlane: PlaneId,
-  points: Point2D[]
+  points: Point2D[],
+  holes?: Point2D[][]
 ): WoodPart {
   return {
     id: createId('part'),
@@ -67,6 +68,7 @@ function makePolygon(
     shape: 'polygon',
     extrudePlane,
     points,
+    holes,
     visible: true,
     locked: false,
   };
@@ -100,6 +102,31 @@ function makeCylinder(
   };
 }
 
+function buildNormalizedCwCircleHole(params: {
+  centerU: number;
+  centerV: number;
+  radiusMm: number;
+  partU: number;
+  partV: number;
+  uSpan: number;
+  vSpan: number;
+  segments?: number;
+}): Point2D[] {
+  const segs = params.segments ?? 32;
+  const ring: Point2D[] = [];
+  for (let i = 0; i < segs; i++) {
+    // Negative angle produces clockwise winding in (u right, v up)
+    const theta = (-2 * Math.PI * i) / segs;
+    const worldU = params.centerU + params.radiusMm * Math.cos(theta);
+    const worldV = params.centerV + params.radiusMm * Math.sin(theta);
+    ring.push({
+      u: (worldU - params.partU) / params.uSpan,
+      v: (worldV - params.partV) / params.vSpan,
+    });
+  }
+  return ring;
+}
+
 function createBirdhouseStagesProject(): WoodagramProject {
   const stage1Id = createId('stage');
   const stage2Id = createId('stage');
@@ -111,9 +138,29 @@ function createBirdhouseStagesProject(): WoodagramProject {
   // Roof bounding height: 255 - 158 = 97mm.
   const roofH = 97;
 
+  const gableWallPoints: Point2D[] = [
+    { u: 0, v: 0 },
+    { u: 1, v: 0 },
+    { u: 1, v: (186 - 15) / 223 },
+    { u: 0.5, v: 1 },
+    { u: 0, v: (186 - 15) / 223 },
+  ];
+
+  // Ø 36mm (radius 18mm) 32-pt circular entrance hole centered at X=100, Y=140
+  const entranceHole = buildNormalizedCwCircleHole({
+    centerU: 100,
+    centerV: 140,
+    radiusMm: 18,
+    partU: 35,
+    partV: 15,
+    uSpan: 130,
+    vSpan: 223,
+    segments: 32,
+  });
+
   return {
     version: 1,
-    title: 'Birdhouse: Lump -> Parts',
+    title: 'Birdhouse',
     unit: 'mm',
     snapMm: 5,
     defaultThicknessMm: 15,
@@ -147,8 +194,9 @@ function createBirdhouseStagesProject(): WoodagramProject {
       },
       {
         id: stage2Id,
-        name: '2. Cut into Boards',
-        description: 'Clean 15mm joinery boards, sloped roof eaves, and walnut perch dowel',
+        name: '2. Cut Boards',
+        description:
+          'Clean 15mm boards, drilled Ø 36mm entrance hole in single Front Wall, sloped roof, and perch dowel',
         parts: [
           // Floor Base: X 20..180, Y 0..15, Z 40..190
           makeBox('Floor Base', 20, 0, 40, 160, 15, 150, 'dark-wood'),
@@ -167,37 +215,21 @@ function createBirdhouseStagesProject(): WoodagramProject {
             15,
             'medium-wood',
             'front',
-            [
-              { u: 0, v: 0 },
-              { u: 1, v: 0 },
-              { u: 1, v: (186 - 15) / 223 },
-              { u: 0.5, v: 1 },
-              { u: 0, v: (186 - 15) / 223 },
-            ]
+            gableWallPoints.map((p) => ({ ...p }))
           ),
-          // Front Wall (lower board below bird entrance): X 35..165, Y 15..120, Z 40..55
-          makeBox('Front Wall Lower', 35, 15, 40, 130, 105, 15, 'light-wood'),
-          // Front Left & Right Entrance Cheeks: Y 120..165, leaving 44mm x 45mm entrance opening X 78..122
-          makeBox('Front Wall Left Cheek', 35, 120, 40, 43, 45, 15, 'light-wood'),
-          makeBox('Front Wall Right Cheek', 122, 120, 40, 43, 45, 15, 'light-wood'),
-          // Front Upper Gable: pentagon X 35..165, Y 165..238, Z 40..55
+          // Front Wall: single gabled pentagon board X 35..165, Y 15..238, Z 40..55 with real Ø 36mm entrance hole
           makePolygon(
-            'Front Wall Gable',
+            'Front Wall',
             35,
-            165,
+            15,
             40,
             130,
-            73,
+            223,
             15,
             'light-wood',
             'front',
-            [
-              { u: 0, v: 0 },
-              { u: 1, v: 0 },
-              { u: 1, v: (186 - 165) / 73 },
-              { u: 0.5, v: 1 },
-              { u: 0, v: (186 - 165) / 73 },
-            ]
+            gableWallPoints.map((p) => ({ ...p })),
+            [entranceHole]
           ),
           // Left Roof Slope: X 0..100, Y 158..255, Z 25..205
           makePolygon(
@@ -235,11 +267,11 @@ function createBirdhouseStagesProject(): WoodagramProject {
               { u: 0, v: 1 },
             ]
           ),
-          // Perch Dowel: Z 5..40 protruding cleanly from Front Wall Lower at Z=40
+          // Perch Dowel: Z 5..40 protruding cleanly below the entrance hole from Front Wall at Z=40
           makeCylinder(
             'Perch Dowel',
             93,
-            90,
+            95,
             5,
             14,
             14,
@@ -296,18 +328,35 @@ function createBookshelfStagesProject(): WoodagramProject {
 
 function createStepStoolProject(): WoodagramProject {
   const stageId = createId('stage');
-  const sideProfilePoints: Point2D[] = [
-    { u: 0, v: 0 },
+  const sideDepthMm = 360;
+  const sideHeightMm = 396;
+  const archCenterRelU = 180;
+  const archRadiusMm = 90;
+  const archSegments = 20;
+
+  // Build CCW side board profile in 'side' plane (u = Z 0..360, v = Y 0..396)
+  // with a real semicircular arch cutout along the bottom floor edge.
+  const sideProfilePoints: Point2D[] = [{ u: 0, v: 0 }];
+  for (let i = 0; i <= archSegments; i++) {
+    const theta = Math.PI * (1 - i / archSegments);
+    const relU = archCenterRelU + archRadiusMm * Math.cos(theta);
+    const relV = Math.max(0, archRadiusMm * Math.sin(theta));
+    sideProfilePoints.push({
+      u: relU / sideDepthMm,
+      v: relV / sideHeightMm,
+    });
+  }
+  sideProfilePoints.push(
     { u: 1, v: 0 },
     { u: 0.95, v: 1 },
     { u: 0.45, v: 1 },
     { u: 0.42, v: 0.5 },
-    { u: 0.04, v: 0.5 },
-  ];
+    { u: 0.04, v: 0.5 }
+  );
 
   return {
     version: 1,
-    title: 'Two-Step Craft Stool',
+    title: 'Step Stool',
     unit: 'mm',
     snapMm: 5,
     defaultThicknessMm: 22,
@@ -318,28 +367,29 @@ function createStepStoolProject(): WoodagramProject {
       {
         id: stageId,
         name: '1. Assembled Stool',
-        description: 'Tapered stepped oak side legs with streaky-black and birch treads',
+        description:
+          'Stepped oak side boards with semicircular floor arch cutouts and birch/charcoal treads',
         parts: [
           makePolygon(
-            'Left Tapered Leg',
+            'Left Side Board',
             0,
             0,
             10,
             22,
-            396,
-            360,
+            sideHeightMm,
+            sideDepthMm,
             'medium-wood',
             'side',
-            sideProfilePoints
+            sideProfilePoints.map((p) => ({ ...p }))
           ),
           makePolygon(
-            'Right Tapered Leg',
+            'Right Side Board',
             398,
             0,
             10,
             22,
-            396,
-            360,
+            sideHeightMm,
+            sideDepthMm,
             'medium-wood',
             'side',
             sideProfilePoints.map((p) => ({ ...p }))
@@ -411,8 +461,9 @@ function createBlankWorkbenchProject(): WoodagramProject {
 export const STARTER_TEMPLATES: StarterTemplate[] = [
   {
     id: 'birdhouse-stages',
-    name: 'Birdhouse: Lump -> Parts',
-    subtitle: '2-stage workflow from rough massing lump to exact gable joinery & perch dowel',
+    name: 'Birdhouse',
+    subtitle:
+      '2-stage workflow from solid lump to cut boards with drilled Ø 36mm entrance hole',
     badge: '2 Stages',
     createProject: createBirdhouseStagesProject,
   },
@@ -425,9 +476,9 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
   },
   {
     id: 'step-stool',
-    name: 'Two-Step Craft Stool',
-    subtitle: 'Tapered stepped oak polygon legs with streaky-black & birch treads',
-    badge: 'Polygon Craft',
+    name: 'Step Stool',
+    subtitle: 'Stepped oak side boards with semicircular arch cutouts & birch treads',
+    badge: 'Cut Craft',
     createProject: createStepStoolProject,
   },
   {

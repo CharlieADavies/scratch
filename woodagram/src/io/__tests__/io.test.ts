@@ -253,14 +253,126 @@ describe('woodagram io suite', () => {
 
       const svg = generateThreeViewBlueprintSvg(project, stage);
       expect(svg).toContain('width="1600" height="1100" viewBox="0 0 1600 1100"');
-      expect(svg).toContain('TOP PLAN VIEW');
+      expect(svg).toContain('TOP VIEW');
       expect(svg).toContain('FRONT VIEW');
-      expect(svg).toContain('RIGHT SIDE VIEW');
+      expect(svg).toContain('SIDE VIEW');
       expect(svg).toContain('PART NAME');
       expect(svg).toContain('FINISH');
+      expect(svg).toContain('fill-rule="evenodd"');
       for (const part of stage.parts.slice(0, 4)) {
         expect(svg).toContain(part.name);
       }
+    });
+
+    it('renders drilled holes as compound evenodd SVG paths and omits noisy labels on small parts', () => {
+      const project = createDefaultProject();
+      const stage =
+        project.stages.find((s) => s.id === project.activeStageId) ??
+        project.stages[0];
+      const frontWall = stage.parts.find((p) => p.name === 'Front Wall');
+      expect(frontWall).toBeDefined();
+      expect(frontWall?.holes?.length).toBe(1);
+
+      const smallTrim = {
+        id: 'tiny-trim',
+        name: 'Tiny Trim Strip',
+        x: 0,
+        y: 0,
+        z: 0,
+        width: 12,
+        height: 45,
+        depth: 12,
+        texture: 'dark-wood' as const,
+        shape: 'box' as const,
+        extrudePlane: 'front' as const,
+      };
+
+      const svg = generateSinglePlaneSvg(
+        [frontWall!, smallTrim],
+        'front',
+        'mm',
+        'Hole Blueprint'
+      );
+
+      // Front Wall compound path must contain 2 closed subpaths (outer pentagon + circular hole)
+      const frontMatch = svg.match(
+        new RegExp(
+          `data-part-id="${frontWall!.id}"[\\s\\S]*?<path d="([^"]+)" fill-rule="evenodd"`
+        )
+      );
+      expect(frontMatch).not.toBeNull();
+      const closeCount = (frontMatch![1].match(/Z/g) ?? []).length;
+      expect(closeCount).toBe(2);
+
+      // Small thin strip should not render a noisy interior text label
+      expect(svg).not.toContain('Tiny Trim Strip');
+    });
+
+    it('preserves and validates polygon holes across localStorage and JSON file import', async () => {
+      const project = createDefaultProject();
+      saveProjectToLocalStorage(project);
+      const loaded = loadProjectFromLocalStorage();
+      const loadedStage = loaded?.stages.find(
+        (s) => s.id === loaded.activeStageId
+      );
+      const loadedFront = loadedStage?.parts.find(
+        (p) => p.name === 'Front Wall'
+      );
+      expect(loadedFront?.holes).toBeDefined();
+      expect(loadedFront?.holes?.[0]).toHaveLength(32);
+
+      const filePayload = {
+        version: 1,
+        title: 'Hole Import Test',
+        stages: [
+          {
+            id: 's1',
+            name: 'Main',
+            parts: [
+              {
+                id: 'holed-panel',
+                name: 'Holed Panel',
+                x: 0,
+                y: 0,
+                z: 0,
+                width: 200,
+                height: 200,
+                depth: 18,
+                shape: 'polygon',
+                extrudePlane: 'front',
+                points: [
+                  { u: 0, v: 0 },
+                  { u: 1, v: 0 },
+                  { u: 1, v: 1 },
+                  { u: 0, v: 1 },
+                ],
+                holes: [
+                  [
+                    { u: 0.3, v: 0.3 },
+                    { u: 0.3, v: 0.7 },
+                    { u: 0.7, v: 0.7 },
+                    { u: 0.7, v: 0.3 },
+                  ],
+                  // Degenerate 2-point ring should be filtered out safely
+                  [
+                    { u: 0.1, v: 0.1 },
+                    { u: 0.2, v: 0.2 },
+                  ],
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const file = new File(
+        [JSON.stringify(filePayload)],
+        'holed.woodagram.json',
+        { type: 'application/json' }
+      );
+      const imported = await importProjectJsonFile(file);
+      expect(imported.stages[0].parts[0].holes).toHaveLength(1);
+      expect(imported.stages[0].parts[0].holes?.[0]).toHaveLength(4);
     });
   });
 

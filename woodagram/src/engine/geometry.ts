@@ -231,6 +231,81 @@ export function getPartWorldOutline2D(
 }
 
 /**
+ * Returns the 2D world hole rings of `part` when `part.shape === 'polygon'`
+ * and `part.extrudePlane === plane`. Otherwise returns `[]`.
+ */
+export function getPartWorldHoles2D(
+  part: WoodPart,
+  plane: PlaneId
+): WorldPoint2D[][] {
+  if (
+    part.shape === 'polygon' &&
+    part.extrudePlane === plane &&
+    part.holes &&
+    part.holes.length > 0
+  ) {
+    const b = getPartBounds2D(part, plane);
+    const holes: WorldPoint2D[][] = [];
+    for (const ring of part.holes) {
+      if (ring.length >= 3) {
+        holes.push(
+          ring.map((p) => ({
+            u: b.u + p.u * b.uSpan,
+            v: b.v + p.v * b.vSpan,
+          }))
+        );
+      }
+    }
+    return holes;
+  }
+  return [];
+}
+
+function fmtSvgCoord(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function ringToSvgSubpath(
+  ring: readonly WorldPoint2D[],
+  mapPt: (u: number, v: number) => { x: number; y: number }
+): string {
+  if (ring.length < 3) return '';
+  const parts: string[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const mapped = mapPt(ring[i].u, ring[i].v);
+    parts.push(
+      `${i === 0 ? 'M' : 'L'} ${fmtSvgCoord(mapped.x)} ${fmtSvgCoord(mapped.y)}`
+    );
+  }
+  parts.push('Z');
+  return parts.join(' ');
+}
+
+/**
+ * Builds a compound SVG path (`M ... L ... Z`) for `part` in `plane`, including
+ * both outer outline and any interior hole rings for `fill-rule="evenodd"` rendering.
+ */
+export function getPartSvgPath2D(
+  part: WoodPart,
+  plane: PlaneId,
+  mapPt?: (u: number, v: number) => { x: number; y: number }
+): string {
+  const mapper = mapPt ?? ((u: number, v: number) => ({ x: u, y: v }));
+  const outline = getPartWorldOutline2D(part, plane, 36);
+  if (outline.length < 3) return '';
+
+  const subpaths: string[] = [ringToSvgSubpath(outline, mapper)];
+  const holes = getPartWorldHoles2D(part, plane);
+  for (const hole of holes) {
+    const sub = ringToSvgSubpath(hole, mapper);
+    if (sub) {
+      subpaths.push(sub);
+    }
+  }
+  return subpaths.join(' ');
+}
+
+/**
  * Creates a `WoodPart` from a preset shape kind and 2D bounds in `plane`.
  */
 export function createPresetShapePart(params: {
@@ -245,6 +320,7 @@ export function createPresetShapePart(params: {
   texture: TextureId;
   name?: string;
   points?: Point2D[];
+  holes?: Point2D[][];
 }): WoodPart {
   const defaultNames: Record<typeof params.shapeKind, string> = {
     box: 'Board',
@@ -286,6 +362,7 @@ export function createPresetShapePart(params: {
         shape: 'box',
         extrudePlane: params.plane,
         points: undefined,
+        holes: undefined,
       };
     case 'wedge':
       return {
@@ -297,6 +374,7 @@ export function createPresetShapePart(params: {
           { u: 1, v: 0 },
           { u: 0, v: 1 },
         ],
+        holes: undefined,
       };
     case 'trapezoid':
       return {
@@ -309,6 +387,7 @@ export function createPresetShapePart(params: {
           { u: 0.82, v: 1 },
           { u: 0.18, v: 1 },
         ],
+        holes: undefined,
       };
     case 'cylinder':
       return {
@@ -316,6 +395,7 @@ export function createPresetShapePart(params: {
         shape: 'cylinder',
         extrudePlane: params.plane,
         points: undefined,
+        holes: undefined,
       };
     case 'polygon': {
       const rawPoints =
@@ -372,6 +452,34 @@ export function createPresetShapePart(params: {
         v: Math.max(0, Math.min(1, (p.v - vMin) / tightVSpan)),
       }));
 
+      let normalizedHoles: Point2D[][] | undefined;
+      if (params.holes && params.holes.length > 0) {
+        const mappedHoles: Point2D[][] = [];
+        for (const rawHole of params.holes) {
+          if (rawHole.length < 3) continue;
+          const holeWorld: WorldPoint2D[] = treatAsNormalized
+            ? rawHole.map((p) => ({
+                u: b.u + p.u * b.uSpan,
+                v: b.v + p.v * b.vSpan,
+              }))
+            : rawHole.map((p) => ({ u: p.u, v: p.v }));
+          let cleanHole = cleanPolygonVertices(holeWorld, 1e-5);
+          if (cleanHole.length < 3) continue;
+          if (polygonSignedArea2D(cleanHole) > 0) {
+            cleanHole = [...cleanHole].reverse();
+          }
+          mappedHoles.push(
+            cleanHole.map((p) => ({
+              u: Math.max(0, Math.min(1, (p.u - uMin) / tightUSpan)),
+              v: Math.max(0, Math.min(1, (p.v - vMin) / tightVSpan)),
+            }))
+          );
+        }
+        if (mappedHoles.length > 0) {
+          normalizedHoles = mappedHoles;
+        }
+      }
+
       const tightened = setPartBounds2D(positioned, params.plane, {
         u: uMin,
         v: vMin,
@@ -384,31 +492,36 @@ export function createPresetShapePart(params: {
         shape: 'polygon',
         extrudePlane: params.plane,
         points: normalizedPts,
+        holes: normalizedHoles,
       };
     }
   }
 }
 
 /**
- * Normalizes a 2D world-space polygon into a tight-bounded `WoodPart`.
- * Rejects degenerate polygons (`uSpan < 1`, `vSpan < 1`, or `area < 2`),
- * enforces CCW winding, and simplifies axis-aligned 4-corner rectangles to `shape: 'box'`
- * (unless `basePart` is an orthogonal-extruded non-box profile).
+ * Normalizes a 2D world-space outer polygon ring plus optional interior hole rings
+ * into a tight-bounded `WoodPart`.
+ * - Cleans collinear/duplicate vertices
+ * - Rejects slivers (`uSpan < 1`, `vSpan < 1`, or `netArea < 2`)
+ * - Enforces CCW outer ring winding and CW hole ring winding in `(u, v)`
+ * - Simplifies hole-free 4-corner axis-aligned rectangles to `shape: 'box'`
+ *   (unless `basePart` is an orthogonal-extruded non-box profile).
  */
-export function normalizeWorldPolygonToPart(
+export function buildWorldPolygonPartWithHoles(
   basePart: WoodPart,
   plane: PlaneId,
-  worldPts: WorldPoint2D[],
+  outerWorld: WorldPoint2D[],
+  holesWorld?: WorldPoint2D[][],
   name?: string
 ): WoodPart | null {
-  let pts = cleanPolygonVertices(worldPts, 1e-4);
-  if (pts.length < 3) return null;
+  let outerPts = cleanPolygonVertices(outerWorld, 1e-4);
+  if (outerPts.length < 3) return null;
 
   let uMin = Infinity;
   let uMax = -Infinity;
   let vMin = Infinity;
   let vMax = -Infinity;
-  for (const p of pts) {
+  for (const p of outerPts) {
     if (p.u < uMin) uMin = p.u;
     if (p.u > uMax) uMax = p.u;
     if (p.v < vMin) vMin = p.v;
@@ -417,29 +530,38 @@ export function normalizeWorldPolygonToPart(
 
   const uSpan = uMax - uMin;
   const vSpan = vMax - vMin;
-  const signedArea = polygonSignedArea2D(pts);
-  const area = Math.abs(signedArea);
+  const outerSignedArea = polygonSignedArea2D(outerPts);
+  const outerArea = Math.abs(outerSignedArea);
 
-  if (uSpan < 1 || vSpan < 1 || area < 2) {
+  if (uSpan < 1 || vSpan < 1 || outerArea < 2) {
     return null;
   }
 
-  if (signedArea < 0) {
-    pts = [...pts].reverse();
+  if (outerSignedArea < 0) {
+    outerPts = [...outerPts].reverse();
   }
 
-  const corners: WorldPoint2D[] = [
-    { u: uMin, v: vMin },
-    { u: uMax, v: vMin },
-    { u: uMax, v: vMax },
-    { u: uMin, v: vMax },
-  ];
+  const cleanedHoles: WorldPoint2D[][] = [];
+  let holesArea = 0;
+  if (holesWorld && holesWorld.length > 0) {
+    for (const rawHole of holesWorld) {
+      let holePts = cleanPolygonVertices(rawHole, 1e-4);
+      if (holePts.length < 3) continue;
+      const holeSigned = polygonSignedArea2D(holePts);
+      const holeAbsArea = Math.abs(holeSigned);
+      if (holeAbsArea < 0.25) continue;
+      if (holeSigned > 0) {
+        holePts = [...holePts].reverse();
+      }
+      cleanedHoles.push(holePts);
+      holesArea += holeAbsArea;
+    }
+  }
 
-  const isAxisAlignedBox =
-    pts.length === 4 &&
-    corners.every((corner) =>
-      pts.some((p) => Math.hypot(p.u - corner.u, p.v - corner.v) <= 0.01)
-    );
+  const netArea = outerArea - holesArea;
+  if (netArea < 2) {
+    return null;
+  }
 
   const updatedBoundsPart = setPartBounds2D(basePart, plane, {
     u: uMin,
@@ -448,33 +570,60 @@ export function normalizeWorldPolygonToPart(
     vSpan,
   });
 
-  const isOrthogonalNonBox =
-    basePart.shape !== 'box' && basePart.extrudePlane !== plane;
+  if (cleanedHoles.length === 0) {
+    const corners: WorldPoint2D[] = [
+      { u: uMin, v: vMin },
+      { u: uMax, v: vMin },
+      { u: uMax, v: vMax },
+      { u: uMin, v: vMax },
+    ];
 
-  if (isAxisAlignedBox) {
-    if (isOrthogonalNonBox) {
+    const isAxisAlignedBox =
+      outerPts.length === 4 &&
+      corners.every((corner) =>
+        outerPts.some((p) => Math.hypot(p.u - corner.u, p.v - corner.v) <= 0.01)
+      );
+
+    if (isAxisAlignedBox) {
+      const isOrthogonalNonBox =
+        basePart.shape !== 'box' && basePart.extrudePlane !== plane;
+
+      if (isOrthogonalNonBox) {
+        return {
+          ...updatedBoundsPart,
+          name: name ?? basePart.name,
+          shape: basePart.shape,
+          extrudePlane: basePart.extrudePlane,
+          points: basePart.points
+            ? basePart.points.map((p) => ({ ...p }))
+            : undefined,
+          holes:
+            basePart.holes && basePart.holes.length > 0
+              ? basePart.holes.map((r) => r.map((p) => ({ ...p })))
+              : undefined,
+        };
+      }
       return {
         ...updatedBoundsPart,
         name: name ?? basePart.name,
-        shape: basePart.shape,
-        extrudePlane: basePart.extrudePlane,
-        points: basePart.points
-          ? basePart.points.map((p) => ({ ...p }))
-          : undefined,
+        shape: 'box',
+        points: undefined,
+        holes: undefined,
       };
     }
-    return {
-      ...updatedBoundsPart,
-      name: name ?? basePart.name,
-      shape: 'box',
-      points: undefined,
-    };
   }
 
-  const normalizedPts: Point2D[] = pts.map((p) => ({
+  const normalizedPts: Point2D[] = outerPts.map((p) => ({
     u: Math.max(0, Math.min(1, (p.u - uMin) / uSpan)),
     v: Math.max(0, Math.min(1, (p.v - vMin) / vSpan)),
   }));
+
+  const normalizedHoles: Point2D[][] = cleanedHoles.map((ring) =>
+    ring.map((p) => ({
+      u: Math.max(0, Math.min(1, (p.u - uMin) / uSpan)),
+      v: Math.max(0, Math.min(1, (p.v - vMin) / vSpan)),
+    }))
+  );
 
   return {
     ...updatedBoundsPart,
@@ -482,7 +631,26 @@ export function normalizeWorldPolygonToPart(
     shape: 'polygon',
     extrudePlane: plane,
     points: normalizedPts,
+    holes: normalizedHoles.length > 0 ? normalizedHoles : undefined,
   };
+}
+
+/**
+ * Normalizes a 2D world-space polygon into a tight-bounded `WoodPart`.
+ */
+export function normalizeWorldPolygonToPart(
+  basePart: WoodPart,
+  plane: PlaneId,
+  worldPts: WorldPoint2D[],
+  name?: string
+): WoodPart | null {
+  return buildWorldPolygonPartWithHoles(
+    basePart,
+    plane,
+    worldPts,
+    undefined,
+    name
+  );
 }
 
 function pointToSegmentDistance(
@@ -501,8 +669,37 @@ function pointToSegmentDistance(
   return Math.hypot(pt.u - (a.u + t * dx), pt.v - (a.v + t * dy));
 }
 
+function classifyPointInRing(
+  pt: WorldPoint2D,
+  ring: readonly WorldPoint2D[],
+  eps: number
+): 'inside' | 'boundary' | 'outside' {
+  const n = ring.length;
+  if (n < 3) return 'outside';
+
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const pi = ring[i];
+    const pj = ring[j];
+
+    if (pointToSegmentDistance(pt, pj, pi) <= eps) {
+      return 'boundary';
+    }
+
+    const intersects =
+      pi.v > pt.v !== pj.v > pt.v &&
+      pt.u < ((pj.u - pi.u) * (pt.v - pi.v)) / (pj.v - pi.v) + pi.u;
+    if (intersects) {
+      inside = !inside;
+    }
+  }
+  return inside ? 'inside' : 'outside';
+}
+
 /**
- * Tests whether a 2D world point lies inside (or on the boundary of) `part`'s 2D outline in `plane`.
+ * Tests whether a 2D world point hits `part`'s solid wood in `plane`:
+ * returns `true` only if inside (or on the boundary of) the outer outline
+ * AND not strictly inside any cutout hole ring.
  */
 export function hitTestPart2D(
   part: WoodPart,
@@ -521,26 +718,21 @@ export function hitTestPart2D(
   }
 
   const outline = getPartWorldOutline2D(part, plane);
-  const n = outline.length;
-  if (n < 3) return false;
+  const outerStatus = classifyPointInRing(pt, outline, eps);
+  if (outerStatus === 'outside') {
+    return false;
+  }
+  if (outerStatus === 'boundary') {
+    return true;
+  }
 
-  let inside = false;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const pi = outline[i];
-    const pj = outline[j];
-
-    if (pointToSegmentDistance(pt, pj, pi) <= eps) {
-      return true;
-    }
-
-    const intersects =
-      pi.v > pt.v !== pj.v > pt.v &&
-      pt.u < ((pj.u - pi.u) * (pt.v - pi.v)) / (pj.v - pi.v) + pi.u;
-    if (intersects) {
-      inside = !inside;
+  const holes = getPartWorldHoles2D(part, plane);
+  for (const hole of holes) {
+    if (classifyPointInRing(pt, hole, eps) === 'inside') {
+      return false;
     }
   }
-  return inside;
+  return true;
 }
 
 /**
