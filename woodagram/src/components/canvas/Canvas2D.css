@@ -1,0 +1,331 @@
+.wdg-canvas-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 240px;
+  min-height: 220px;
+  background-color: #FAF7F0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #26231F;
+  touch-action: none;
+  outline: none;
+}
+
+.wdg-canvas-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Cursors per mode */
+.wdg-canvas-root.cursor-default {
+  cursor: default;
+}
+.wdg-canvas-root.cursor-grab {
+  cursor: grab;
+}
+.wdg-canvas-root.cursor-grabbing {
+  cursor: grabbing;
+}
+.wdg-canvas-root.cursor-crosshair {
+  cursor: crosshair;
+}
+.wdg-canvas-root.cursor-move {
+  cursor: move;
+}
+.wdg-canvas-root.cursor-ns {
+  cursor: ns-resize;
+}
+.wdg-canvas-root.cursor-ew {
+  cursor: ew-resize;
+}
+.wdg-canvas-root.cursor-nwse {
+  cursor: nwse-resize;
+}
+.wdg-canvas-root.cursor-nesw {
+  cursor: nesw-resize;
+}
+.wdg-canvas-root.cursor-pointer {
+  cursor: pointer;
+}
+
+/* Corner unit badge (top-left intersection of rulers) */
+.wdg-ruler-corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 26px;
+  background: #EFE9DC;
+  border-right: 1px solid #D5CCB8;
+  border-bottom: 1px solid #D5CCB8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: #5E5548;
+  letter-spacing: 0.02em;
+  z-index: 12;
+  pointer-events: none;
+}
+
+/* Directional edge pills at 4 sides of viewport */
+.wdg-edge-pill {
+  position: absolute;
+  z-index: 8;
+  pointer-events: none;
+  background: rgba(246, 241, 231, 0.88);
+  backdrop-filter: blur(4px);
+  border: 1px solid #DDD4C3;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #655B4D;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 3px rgba(42, 34, 24, 0.06);
+  white-space: nowrap;
+}
+
+.wdg-edge-pill-top {
+  top: 34px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.wdg-edge-pill-bottom {
+  bottom: 14px;
+  left: 42%;
+  transform: translateX(-50%);
+}
+
+.wdg-edge-pill-left {
+  left: 42px;
+  top: 45%;
+  transform: translateY(-50%);
+}
+
+.wdg-edge-pill-right {
+  right: 12px;
+  top: 35%;
+  transform: translateY(-50%);
+}
+
+/* Tool instruction banner at top of canvas */
+.wdg-tool-banner {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 110px);
+  background: #FFFDF8;
+  border: 1.5px solid #D97742;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3D2E22;
+  box-shadow: 0 4px 14px rgba(61, 46, 34, 0.12);
+}
+
+.wdg-tool-banner.saw-mode {
+  border-color: #C84B31;
+  background: #FFF8F5;
+  color: #5C2216;
+}
+
+.wdg-tool-banner.draw-mode {
+  border-color: #3B6E8C;
+  background: #F7FBFE;
+  color: #1E3D52;
+}
+
+.wdg-tool-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #D97742;
+  flex-shrink: 0;
+}
+
+.wdg-tool-banner.saw-mode .wdg-tool-banner-dot {
+  background: #C84B31;
+}
+
+.wdg-tool-banner.draw-mode .wdg-tool-banner-dot {
+  background: #3B6E8C;
+}
+
+.wdg-banner-btn {
+  border: 1px solid #D4C8B4;
+  background: #FAF6EE;
+  color: #3B332A;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.wdg-banner-btn:hover {
+  background: #EFE7D8;
+  border-color: #B9AA92;
+}
+
+.wdg-banner-btn.primary {
+  background: #C85A32;
+  border-color: #B34D27;
+  color: #FFFFFF;
+}
+
+.wdg-banner-btn.primary:hover {
+  background: #B34D27;
+}
+
+/* Inline dimension editor input */
+.wdg-dim-editor-wrap {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  background: #FFFFFF;
+  border: 2px solid #1D4ED8;
+  border-radius: 8px;
+  padding: 2px 6px;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.22);
+}
+
+.wdg-dim-editor-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #475569;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.wdg-dim-editor-input {
+  width: 68px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0F172A;
+  text-align: center;
+  padding: 1px 2px;
+}
+
+.wdg-dim-editor-unit {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748B;
+  margin-left: 2px;
+}
+
+/* Floating bottom-left zoom bar */
+.wdg-zoom-bar {
+  position: absolute;
+  left: 44px;
+  bottom: 12px;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 253, 248, 0.95);
+  backdrop-filter: blur(6px);
+  border: 1px solid #D5CCB8;
+  border-radius: 10px;
+  padding: 3px;
+  box-shadow: 0 3px 10px rgba(42, 34, 24, 0.09);
+}
+
+.wdg-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-width: 28px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #3A332A;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.wdg-zoom-btn.mono {
+  font-family: 'JetBrains Mono', monospace;
+  min-width: 48px;
+  font-size: 11px;
+}
+
+.wdg-zoom-btn:hover {
+  background: #EFE8DA;
+  color: #1B1713;
+}
+
+.wdg-zoom-btn:active {
+  background: #E4DAC6;
+}
+
+.wdg-zoom-divider {
+  width: 1px;
+  height: 16px;
+  background: #DFD6C5;
+  margin: 0 2px;
+}
+
+/* Floating top-right cursor status pill (clear of bottom-right 3D preview) */
+.wdg-coords-pill {
+  position: absolute;
+  right: 12px;
+  top: 34px;
+  z-index: 14;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid #DDD4C3;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 500;
+  color: #5B5246;
+  box-shadow: 0 2px 6px rgba(42, 34, 24, 0.06);
+}
+
+/* SVG interactive pills & handles hover polish */
+.wdg-dim-pill-group {
+  cursor: pointer;
+}
+
+.wdg-dim-pill-group:hover .wdg-dim-pill-bg {
+  stroke: #1D4ED8;
+  stroke-width: 1.75px;
+  fill: #EFF6FF;
+}
+
+.wdg-resize-handle {
+  transition: transform 0.08s ease;
+}
