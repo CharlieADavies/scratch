@@ -15,6 +15,7 @@ import {
   computeResizedBounds,
   computeRulerConfig,
   computeSawEndPoint,
+  constrainSquareDrawPoint,
   polygonsOverlap2D,
   prepareNormalizedPolygon,
   preserveHolesOnVertexEdit,
@@ -504,5 +505,43 @@ describe('canvasHelpers', () => {
     const notchedAndDrilled = notchHits[0].replacements[0];
     expect(getPartWorldHoles2D(notchedAndDrilled, 'front')).toHaveLength(1);
     expect(notchedAndDrilled.points!.length).toBe(6);
+  });
+
+  it('supports Shift axis-locked move, Cmd/Ctrl free-snap bypass, proportional corner resize, and 1:1 square draw', () => {
+    const orig = { minU: 0, maxU: 100, minV: 0, maxV: 50 };
+    const neighbor = { minU: 120, maxU: 220, minV: 0, maxV: 50 };
+
+    // 1) Shift axis-lock slides horizontally without vertical drift
+    const lockedHoriz = computeMoveAlignment(orig, 32, 9, [neighbor], 5, 8, {
+      lockAxis: true,
+    });
+    expect(lockedHoriz.lockedAxis).toBe('u');
+    expect(lockedHoriz.dv).toBe(0);
+    expect(lockedHoriz.du).toBe(30);
+
+    // 2) Free-snap bypass skips grid and magnetic neighbor snap
+    const freeMove = computeMoveAlignment(orig, 19.3, 4.7, [neighbor], 10, 8, {
+      bypassSnap: true,
+    });
+    expect(freeMove.du).toBe(19.3);
+    expect(freeMove.dv).toBe(4.7);
+    expect(freeMove.guides).toHaveLength(0);
+
+    // 3) Shift proportional corner resize preserves 2:1 aspect ratio
+    const propResize = computeResizedBounds(
+      orig,
+      'ne',
+      { u: 200, v: 60 },
+      [],
+      5,
+      8,
+      { preserveAspect: true }
+    );
+    expect(propResize.uSpan).toBe(200);
+    expect(propResize.vSpan).toBe(100);
+
+    // 4) 1:1 square draw constraint
+    const sq = constrainSquareDrawPoint({ u: 10, v: 20 }, { u: 90, v: 55 });
+    expect(sq).toEqual({ u: 90, v: 100 });
   });
 });

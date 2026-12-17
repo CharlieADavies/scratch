@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Redo2, Undo2 } from 'lucide-react';
+import { ChevronDown, Download, Keyboard, Link2, Redo2, Undo2 } from 'lucide-react';
 import type { DisplayUnit, PlaneId } from '../types/project';
 import { STARTER_TEMPLATES, formatLength, parseLengthInput } from '../engine';
 import type { ProjectStore } from '../state/useProjectStore';
@@ -7,6 +7,8 @@ import type { ProjectStore } from '../state/useProjectStore';
 export interface TopToolbarProps {
   store: ProjectStore;
   onOpenExport: () => void;
+  onOpenShare: () => void;
+  onOpenShortcuts: () => void;
 }
 
 const PLANE_TABS: Array<{
@@ -131,7 +133,12 @@ function QuadGridIcon({ isActive }: { isActive: boolean }) {
   );
 }
 
-export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
+export function TopToolbar({
+  store,
+  onOpenExport,
+  onOpenShare,
+  onOpenShortcuts,
+}: TopToolbarProps) {
   const {
     project,
     activePlane,
@@ -498,6 +505,28 @@ export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
             </div>
           )}
         </div>
+
+        <button
+          id="toolbar-shortcuts-btn"
+          type="button"
+          className="tb-icon-btn"
+          onClick={onOpenShortcuts}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts & drag modifiers (?)"
+        >
+          <Keyboard size={15} />
+        </button>
+
+        <button
+          id="toolbar-share-btn"
+          type="button"
+          className="tb-share-btn"
+          onClick={onOpenShare}
+          title="Share this project as a compact link (no server needed)"
+        >
+          <Link2 size={14} />
+          <span>Share</span>
+        </button>
 
         <button
           id="toolbar-export-btn"

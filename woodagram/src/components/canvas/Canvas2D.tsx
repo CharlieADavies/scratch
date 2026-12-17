@@ -58,6 +58,7 @@ import {
   computePolygonCentroid,
   computeResizedBounds,
   computeSawEndPoint,
+  constrainSquareDrawPoint,
   getCursorClassForHandle,
   getPartBox2D,
   getResizeHandlePlacements,
@@ -117,6 +118,10 @@ type DragState =
       origMovableBox: Box2D | null;
       otherBoxes: Box2D[];
       latestUpdated: WoodPart[];
+      liveDelta: { du: number; dv: number };
+      lockedAxis?: 'u' | 'v';
+      freeSnap?: boolean;
+      cursorScreen: { x: number; y: number };
     }
   | {
       kind: 'resize';
@@ -801,6 +806,14 @@ export function Canvas2D(props: Canvas2DProps) {
         } else if (dragState) {
           e.preventDefault();
           e.stopPropagation();
+          if (dragState.kind === 'move' && dragState.hasMoved) {
+            onUpdateParts(dragState.movableOrigParts, false);
+          } else if (
+            (dragState.kind === 'resize' || dragState.kind === 'vertex') &&
+            dragState.hasMoved
+          ) {
+            onUpdateParts([dragState.origPart], false);
+          }
           setDragState(null);
           setActiveGuides([]);
         } else if (tool === 'measure' && pinnedMeasures.length > 0) {
@@ -1341,7 +1354,7 @@ export function Canvas2D(props: Canvas2DProps) {
           for (let idx = 0; idx < singlePolygonVertices.length; idx++) {
             const vp = singlePolygonVertices[idx];
             const vs = worldToScreen(vp.u, vp.v, panX, panY, zoom);
-            if (Math.hypot(screen.x - vs.x, screen.y - vs.y) <= 9.5) {
+            if (Math.hypot(screen.x - vs.x, screen.y - vs.y) <= 11.5) {
               e.currentTarget.setPointerCapture(e.pointerId);
               const otherBoxes = sortedVisibleParts
                 .filter((p) => p.id !== singleSelectedPart.id)
@@ -1366,7 +1379,7 @@ export function Canvas2D(props: Canvas2DProps) {
         if (singleSelectedBox && singleResizeHandles.length > 0) {
           for (const h of singleResizeHandles) {
             const hs = worldToScreen(h.u, h.v, panX, panY, zoom);
-            if (Math.hypot(screen.x - hs.x, screen.y - hs.y) <= 9.5) {
+            if (Math.hypot(screen.x - hs.x, screen.y - hs.y) <= 11.5) {
               e.currentTarget.setPointerCapture(e.pointerId);
               const otherBoxes = sortedVisibleParts
                 .filter((p) => p.id !== singleSelectedPart.id)
@@ -1433,6 +1446,8 @@ export function Canvas2D(props: Canvas2DProps) {
           origMovableBox,
           otherBoxes,
           latestUpdated: movableOrigParts,
+          liveDelta: { du: 0, dv: 0 },
+          cursorScreen: screen,
         });
         return;
       }
@@ -1456,7 +1471,8 @@ export function Canvas2D(props: Canvas2DProps) {
     if (e.shiftKey !== shiftPressed) setShiftPressed(e.shiftKey);
 
     const { screen, world } = getPointerCoords(e);
-    const snapThresholdMm = 6 / zoom;
+    const snapThresholdMm = 7.5 / zoom;
+    const bypassSnap = e.metaKey || e.ctrlKey;
 
     if (!dragState) {
       if (
@@ -1491,7 +1507,7 @@ export function Canvas2D(props: Canvas2DProps) {
         if (singleSelectedPart && !singleSelectedPart.locked) {
           for (const h of singleResizeHandles) {
             const hs = worldToScreen(h.u, h.v, panX, panY, zoom);
-            if (Math.hypot(screen.x - hs.x, screen.y - hs.y) <= 9.5) {
+            if (Math.hypot(screen.x - hs.x, screen.y - hs.y) <= 11.5) {
               foundHandle = h.id;
               break;
             }
@@ -1535,7 +1551,7 @@ export function Canvas2D(props: Canvas2DProps) {
         screen.x - dragState.startScreen.x,
         screen.y - dragState.startScreen.y
       );
-      if (!dragState.hasMoved && distPx < 3) {
+      if (!dragState.hasMoved && distPx < 4) {
         return;
       }
       if (!dragState.origMovableBox || dragState.movableOrigParts.length === 0) {
@@ -1545,13 +1561,14 @@ export function Canvas2D(props: Canvas2DProps) {
       const rawDu = world.u - dragState.startWorld.u;
       const rawDv = world.v - dragState.startWorld.v;
 
-      const { du, dv, guides } = computeMoveAlignment(
+      const { du, dv, guides, lockedAxis } = computeMoveAlignment(
         dragState.origMovableBox,
         rawDu,
         rawDv,
         dragState.otherBoxes,
         snapMm,
-        snapThresholdMm
+        snapThresholdMm,
+        { lockAxis: e.shiftKey, bypassSnap }
       );
 
       const updatedParts = dragState.movableOrigParts.map((orig) => {
@@ -1567,6 +1584,10 @@ export function Canvas2D(props: Canvas2DProps) {
         ...dragState,
         hasMoved: true,
         latestUpdated: updatedParts,
+        liveDelta: { du, dv },
+        lockedAxis,
+        freeSnap: bypassSnap,
+        cursorScreen: screen,
       });
       onUpdateParts(updatedParts, false);
       return;
@@ -1579,7 +1600,8 @@ export function Canvas2D(props: Canvas2DProps) {
         world,
         dragState.otherBoxes,
         snapMm,
-        snapThresholdMm
+        snapThresholdMm,
+        { preserveAspect: e.shiftKey, bypassSnap }
       );
 
       const updated = setPartBounds2D(dragState.origPart, plane, {
@@ -1602,12 +1624,18 @@ export function Canvas2D(props: Canvas2DProps) {
     }
 
     if (dragState.kind === 'vertex') {
-      const aligned = computePointAlignment(
-        world,
-        dragState.otherBoxes,
-        snapMm,
-        snapThresholdMm
-      );
+      const aligned = bypassSnap
+        ? {
+            u: Math.round(world.u * 10) / 10,
+            v: Math.round(world.v * 10) / 10,
+            guides: [] as AlignmentGuide[],
+          }
+        : computePointAlignment(
+            world,
+            dragState.otherBoxes,
+            snapMm,
+            snapThresholdMm
+          );
       const nextPt: WorldPoint2D = { u: aligned.u, v: aligned.v };
       const nextWorldPts = dragState.origWorldPts.map((pt, idx) =>
         idx === dragState.vertexIndex ? nextPt : pt
@@ -1654,16 +1682,31 @@ export function Canvas2D(props: Canvas2DProps) {
     }
 
     if (dragState.kind === 'draw-shape' || dragState.kind === 'cut-rect') {
-      const aligned = computePointAlignment(
-        world,
-        dragState.otherBoxes,
-        snapMm,
-        snapThresholdMm
-      );
+      const targetWorld = e.shiftKey
+        ? constrainSquareDrawPoint(dragState.startWorld, world)
+        : world;
+      const aligned = bypassSnap
+        ? {
+            u: Math.round(targetWorld.u * 10) / 10,
+            v: Math.round(targetWorld.v * 10) / 10,
+            guides: [] as AlignmentGuide[],
+          }
+        : computePointAlignment(
+            targetWorld,
+            dragState.otherBoxes,
+            snapMm,
+            snapThresholdMm
+          );
+      const finalPt = e.shiftKey
+        ? constrainSquareDrawPoint(dragState.startWorld, {
+            u: aligned.u,
+            v: aligned.v,
+          })
+        : { u: aligned.u, v: aligned.v };
       setActiveGuides(aligned.guides);
       setDragState({
         ...dragState,
-        currentWorld: { u: aligned.u, v: aligned.v },
+        currentWorld: finalPt,
         cursorScreen: screen,
       });
       return;
@@ -3121,6 +3164,68 @@ export function Canvas2D(props: Canvas2DProps) {
                     </g>
                   );
                 })}
+              </g>
+            );
+          })()}
+
+        {/* Ghost Origin Footprint + Live Delta Pill While Moving */}
+        {dragState?.kind === 'move' &&
+          dragState.hasMoved &&
+          dragState.origMovableBox &&
+          (() => {
+            const origTopLeft = worldToScreen(
+              dragState.origMovableBox.minU,
+              dragState.origMovableBox.maxV,
+              panX,
+              panY,
+              zoom
+            );
+            const origBottomRight = worldToScreen(
+              dragState.origMovableBox.maxU,
+              dragState.origMovableBox.minV,
+              panX,
+              panY,
+              zoom
+            );
+            const signU = dragState.liveDelta.du > 0.05 ? '+' : '';
+            const signV = dragState.liveDelta.dv > 0.05 ? '+' : '';
+            const lockTag =
+              dragState.lockedAxis === 'u'
+                ? ' · ↔'
+                : dragState.lockedAxis === 'v'
+                ? ' · ↕'
+                : dragState.freeSnap
+                ? ' · Free'
+                : '';
+            const deltaText = `Δ ${signU}${formatLength(
+              dragState.liveDelta.du,
+              unit,
+              false
+            )}, ${signV}${formatLength(dragState.liveDelta.dv, unit)}${lockTag}`;
+
+            return (
+              <g style={{ pointerEvents: 'none' }}>
+                <rect
+                  x={origTopLeft.x}
+                  y={origTopLeft.y}
+                  width={Math.max(1, origBottomRight.x - origTopLeft.x)}
+                  height={Math.max(1, origBottomRight.y - origTopLeft.y)}
+                  fill="rgba(148, 163, 184, 0.09)"
+                  stroke="#94A3B8"
+                  strokeWidth={1.25}
+                  strokeDasharray="4 3"
+                />
+                {renderSvgPill(
+                  dragState.cursorScreen.x + 16,
+                  Math.max(RULER_TOP + 18, dragState.cursorScreen.y - 24),
+                  deltaText,
+                  {
+                    bg: '#1E293B',
+                    border: '#0F172A',
+                    color: '#F8FAFC',
+                    fontSize: 10.5,
+                  }
+                )}
               </g>
             );
           })()}

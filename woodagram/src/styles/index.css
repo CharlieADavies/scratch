@@ -2233,3 +2233,61 @@ select:focus-visible {
   border-color: var(--accent-terracotta);
   color: var(--accent-terracotta-hover);
 }
+
+/* TopToolbar Share Button & Shared Link Toast */
+.tb-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-stone-strong);
+  background: var(--bg-card);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.tb-share-btn:hover {
+  background: var(--accent-terracotta-soft);
+  border-color: var(--accent-terracotta-border);
+  color: var(--accent-terracotta-hover);
+}
+
+.shared-link-toast {
+  position: absolute;
+  bottom: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px 0 13px;
+  border-radius: 999px;
+  background: #221F1B;
+  color: #FAF7F0;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(24, 20, 16, 0.24);
+}
+
+.shared-link-toast-close {
+  border: none;
+  background: transparent;
+  color: rgba(250, 247, 240, 0.72);
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 3px;
+  cursor: pointer;
+}
+
+.shared-link-toast-close:hover {
+  color: #FFFFFF;
+}

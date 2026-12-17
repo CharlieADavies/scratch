@@ -246,6 +246,7 @@ function buildSnapTargets(
 
 /**
  * Smart Draw.io Alignment Guides for dragging a selection of 1 or more parts.
+ * Supports optional `lockAxis` (Shift-constrained horizontal/vertical slide) and `bypassSnap` (free positioning).
  */
 export function computeMoveAlignment(
   origBox: Box2D,
@@ -253,13 +254,42 @@ export function computeMoveAlignment(
   rawDv: number,
   otherBoxes: Box2D[],
   snapMm: number,
-  thresholdMm: number
-): { du: number; dv: number; guides: AlignmentGuide[] } {
+  thresholdMm: number,
+  options?: { lockAxis?: boolean; bypassSnap?: boolean }
+): {
+  du: number;
+  dv: number;
+  guides: AlignmentGuide[];
+  lockedAxis?: 'u' | 'v';
+} {
+  let effRawDu = rawDu;
+  let effRawDv = rawDv;
+  let lockedAxis: 'u' | 'v' | undefined;
+
+  if (options?.lockAxis) {
+    if (Math.abs(rawDu) >= Math.abs(rawDv)) {
+      effRawDv = 0;
+      lockedAxis = 'u';
+    } else {
+      effRawDu = 0;
+      lockedAxis = 'v';
+    }
+  }
+
+  if (options?.bypassSnap) {
+    return {
+      du: Math.round(effRawDu * 10) / 10,
+      dv: Math.round(effRawDv * 10) / 10,
+      guides: [],
+      lockedAxis,
+    };
+  }
+
   const rawBox: Box2D = {
-    minU: origBox.minU + rawDu,
-    maxU: origBox.maxU + rawDu,
-    minV: origBox.minV + rawDv,
-    maxV: origBox.maxV + rawDv,
+    minU: origBox.minU + effRawDu,
+    maxU: origBox.maxU + effRawDu,
+    minV: origBox.minV + effRawDv,
+    maxV: origBox.maxV + effRawDv,
   };
   const rawMidU = (rawBox.minU + rawBox.maxU) / 2;
   const rawMidV = (rawBox.minV + rawBox.maxV) / 2;
@@ -277,22 +307,26 @@ export function computeMoveAlignment(
   let bestUAbs = thresholdMm;
   const uFeatures = [rawBox.minU, rawMidU, rawBox.maxU];
 
-  for (const feat of uFeatures) {
-    for (const target of uTargets) {
-      const diff = target.pos - feat;
-      const abs = Math.abs(diff);
-      if (abs <= bestUAbs) {
-        bestUAbs = abs;
-        bestUDiff = diff;
+  if (lockedAxis !== 'v') {
+    for (const feat of uFeatures) {
+      for (const target of uTargets) {
+        const diff = target.pos - feat;
+        const abs = Math.abs(diff);
+        if (abs <= bestUAbs) {
+          bestUAbs = abs;
+          bestUDiff = diff;
+        }
       }
     }
   }
 
   let du: number;
-  if (bestUDiff !== null) {
-    du = rawDu + bestUDiff;
+  if (lockedAxis === 'v') {
+    du = 0;
+  } else if (bestUDiff !== null) {
+    du = effRawDu + bestUDiff;
   } else {
-    du = snapValue(origBox.minU + rawDu, snapMm) - origBox.minU;
+    du = snapValue(origBox.minU + effRawDu, snapMm) - origBox.minU;
   }
 
   // Check V alignment (bottom edge, center, top edge)
@@ -300,22 +334,26 @@ export function computeMoveAlignment(
   let bestVAbs = thresholdMm;
   const vFeatures = [rawBox.minV, rawMidV, rawBox.maxV];
 
-  for (const feat of vFeatures) {
-    for (const target of vTargets) {
-      const diff = target.pos - feat;
-      const abs = Math.abs(diff);
-      if (abs <= bestVAbs) {
-        bestVAbs = abs;
-        bestVDiff = diff;
+  if (lockedAxis !== 'u') {
+    for (const feat of vFeatures) {
+      for (const target of vTargets) {
+        const diff = target.pos - feat;
+        const abs = Math.abs(diff);
+        if (abs <= bestVAbs) {
+          bestVAbs = abs;
+          bestVDiff = diff;
+        }
       }
     }
   }
 
   let dv: number;
-  if (bestVDiff !== null) {
-    dv = rawDv + bestVDiff;
+  if (lockedAxis === 'u') {
+    dv = 0;
+  } else if (bestVDiff !== null) {
+    dv = effRawDv + bestVDiff;
   } else {
-    dv = snapValue(origBox.minV + rawDv, snapMm) - origBox.minV;
+    dv = snapValue(origBox.minV + effRawDv, snapMm) - origBox.minV;
   }
 
   const finalBox: Box2D = {
@@ -375,7 +413,7 @@ export function computeMoveAlignment(
     }
   }
 
-  return { du, dv, guides };
+  return { du, dv, guides, lockedAxis };
 }
 
 /**
@@ -483,7 +521,8 @@ export function computeResizedBounds(
   rawWorldPt: WorldPoint2D,
   otherBoxes: Box2D[],
   snapMm: number,
-  thresholdMm: number
+  thresholdMm: number,
+  options?: { preserveAspect?: boolean; bypassSnap?: boolean }
 ): {
   u: number;
   v: number;
@@ -491,12 +530,13 @@ export function computeResizedBounds(
   vSpan: number;
   guides: AlignmentGuide[];
 } {
-  const aligned = computePointAlignment(
-    rawWorldPt,
-    otherBoxes,
-    snapMm,
-    thresholdMm
-  );
+  const aligned = options?.bypassSnap
+    ? {
+        u: Math.round(rawWorldPt.u * 10) / 10,
+        v: Math.round(rawWorldPt.v * 10) / 10,
+        guides: [] as AlignmentGuide[],
+      }
+    : computePointAlignment(rawWorldPt, otherBoxes, snapMm, thresholdMm);
 
   let minU = origBox.minU;
   let maxU = origBox.maxU;
@@ -521,6 +561,31 @@ export function computeResizedBounds(
     maxV = Math.max(aligned.v, minV + minSpan);
   }
 
+  // Shift on a corner handle preserves original aspect ratio around the opposite anchor corner
+  const isCorner = (movesW || movesE) && (movesN || movesS);
+  if (options?.preserveAspect && isCorner) {
+    const origSpanU = Math.max(minSpan, origBox.maxU - origBox.minU);
+    const origSpanV = Math.max(minSpan, origBox.maxV - origBox.minV);
+    const aspect = origSpanU / origSpanV;
+    const candU = Math.max(minSpan, maxU - minU);
+    const candV = Math.max(minSpan, maxV - minV);
+    if (candU / origSpanU >= candV / origSpanV) {
+      const targetV = Math.max(minSpan, candU / aspect);
+      if (movesS) {
+        minV = maxV - targetV;
+      } else {
+        maxV = minV + targetV;
+      }
+    } else {
+      const targetU = Math.max(minSpan, candV * aspect);
+      if (movesW) {
+        minU = maxU - targetU;
+      } else {
+        maxU = minU + targetU;
+      }
+    }
+  }
+
   const activeGuides = aligned.guides.filter(
     (g) =>
       ((movesW || movesE) && g.axis === 'u') ||
@@ -533,6 +598,22 @@ export function computeResizedBounds(
     uSpan: Math.max(minSpan, maxU - minU),
     vSpan: Math.max(minSpan, maxV - minV),
     guides: activeGuides,
+  };
+}
+
+/**
+ * Constrains a drag endpoint to a 1:1 square / true circle relative to `start`.
+ */
+export function constrainSquareDrawPoint(
+  start: WorldPoint2D,
+  current: WorldPoint2D
+): WorldPoint2D {
+  const du = current.u - start.u;
+  const dv = current.v - start.v;
+  const span = Math.max(Math.abs(du), Math.abs(dv));
+  return {
+    u: start.u + (du >= 0 ? span : -span),
+    v: start.v + (dv >= 0 ? span : -span),
   };
 }
 
