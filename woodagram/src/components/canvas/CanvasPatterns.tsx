@@ -14,9 +14,15 @@ interface CanvasPatternsProps {
   panX: number;
   panY: number;
   dotStepPx: number;
+  dotGridId?: string;
 }
 
-export function CanvasPatterns({ panX, panY, dotStepPx }: CanvasPatternsProps) {
+export function CanvasPatterns({
+  panX,
+  panY,
+  dotStepPx,
+  dotGridId = 'wdg-dot-grid',
+}: CanvasPatternsProps) {
   const safeStep = Math.max(8, dotStepPx);
   const half = safeStep / 2;
   const offsetX = (((panX - half) % safeStep) + safeStep) % safeStep;
@@ -26,7 +32,7 @@ export function CanvasPatterns({ panX, panY, dotStepPx }: CanvasPatternsProps) {
     <defs>
       {/* Tactile dot-matrix snap points aligned to world (0,0) */}
       <pattern
-        id="wdg-dot-grid"
+        id={dotGridId}
         patternUnits="userSpaceOnUse"
         x={offsetX}
         y={offsetY}

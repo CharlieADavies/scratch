@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Preview3DHandle } from './types/handles';
+import type { PlaneId } from './types/project';
 import { useProjectStore } from './state/useProjectStore';
 import { TopToolbar } from './components/TopToolbar';
 import { ToolDock } from './components/ToolDock';
+import { SelectionBar } from './components/SelectionBar';
 import { Canvas2D } from './components/canvas/Canvas2D';
 import { Preview3D } from './components/Preview3D';
 import { RightInspector } from './components/RightInspector';
@@ -141,16 +143,28 @@ export default function App() {
           store.setActivePlane('side');
         } else if (key === '3') {
           store.setActivePlane('top');
+        } else if (key === '4') {
+          store.setViewLayout(store.viewLayout === 'quad' ? 'single' : 'quad');
         } else if (key === 'v') {
           store.setActiveTool('select');
         } else if (key === 'r' || key === 'b') {
           store.setActiveTool('draw-box');
         } else if (key === 'k') {
           store.setActiveTool('split-saw');
+        } else if (key === 'p') {
+          store.setActiveTool('split-planks');
         } else if (key === 'c') {
           store.setActiveTool('cut-rect');
         } else if (key === 'h') {
           store.setActiveTool('cut-hole');
+        } else if (key === 's') {
+          store.setActiveTool('cut-slot');
+        } else if (key === 'f') {
+          store.setActiveTool('fillet-corner');
+        } else if (key === 'm') {
+          store.setActiveTool('measure');
+        } else if (key === 'x') {
+          store.setXrayMode(!store.xrayMode);
         }
       }
     };
@@ -159,7 +173,45 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [exportModalOpen, previewExpanded, store]);
 
-  const fitKey = `${store.project.title}::${store.activeStage.id}`;
+  const fitKey = `${store.project.title}::${store.activeStage.id}::${store.viewLayout}`;
+
+  const renderCanvasPane = (plane: PlaneId, isQuadPane: boolean) => (
+    <Canvas2D
+      parts={store.activeStage.parts}
+      ghostParts={ghostParts}
+      plane={plane}
+      tool={store.activeTool}
+      unit={store.project.unit}
+      snapMm={store.project.snapMm}
+      defaultThicknessMm={store.project.defaultThicknessMm}
+      defaultTexture={store.project.defaultTexture}
+      selectedIds={store.selectedIds}
+      hoveredPartId={store.hoveredPartId}
+      sawKerfMm={store.sawKerfMm}
+      drillDiameterMm={store.drillDiameterMm}
+      cornerRadiusMm={store.cornerRadiusMm}
+      plankCount={store.plankCount}
+      xrayMode={store.xrayMode}
+      showOverallDims={store.showOverallDims}
+      isQuadPane={isQuadPane}
+      isActivePane={store.activePlane === plane}
+      fitKey={fitKey}
+      onActivatePane={() => store.setActivePlane(plane)}
+      onSelectIds={store.setSelectedIds}
+      onHoverPart={store.setHoveredPartId}
+      onAddPart={store.addPart}
+      onUpdateParts={store.updateParts}
+      onReplacePartWithParts={(targetId, replacements) =>
+        store.replacePartWithParts(targetId, replacements)
+      }
+      onBatchReplaceParts={(batch) => store.batchReplaceParts(batch)}
+      onToolChange={store.setActiveTool}
+      onToggleXray={() => store.setXrayMode(!store.xrayMode)}
+      onToggleOverallDims={() =>
+        store.setShowOverallDims(!store.showOverallDims)
+      }
+    />
+  );
 
   return (
     <div className="woodagram-app" id="woodagram-app">
@@ -170,42 +222,74 @@ export default function App() {
 
       <div className="app-workspace">
         <main className="workspace-center" aria-label="2D and 3D Craft Workspace">
-          <div className="canvas-viewport-container" id="canvas-viewport-container">
+          <div
+            className={`canvas-viewport-container ${
+              store.viewLayout === 'quad' ? 'is-quad-layout' : ''
+            }`}
+            id="canvas-viewport-container"
+          >
             <ToolDock store={store} />
+            <SelectionBar store={store} />
 
-            <Canvas2D
-              parts={store.activeStage.parts}
-              ghostParts={ghostParts}
-              plane={store.activePlane}
-              tool={store.activeTool}
-              unit={store.project.unit}
-              snapMm={store.project.snapMm}
-              defaultThicknessMm={store.project.defaultThicknessMm}
-              defaultTexture={store.project.defaultTexture}
-              selectedIds={store.selectedIds}
-              sawKerfMm={store.sawKerfMm}
-              fitKey={fitKey}
-              onSelectIds={store.setSelectedIds}
-              onAddPart={store.addPart}
-              onUpdateParts={store.updateParts}
-              onReplacePartWithParts={(targetId, replacements) =>
-                store.replacePartWithParts(targetId, replacements)
-              }
-              onBatchReplaceParts={(batch) => store.batchReplaceParts(batch)}
-              onToolChange={store.setActiveTool}
-            />
+            {store.viewLayout === 'quad' ? (
+              <div className="quad-workbench-grid" id="quad-workbench-grid">
+                <div
+                  className={`quad-pane ${
+                    store.activePlane === 'top' ? 'is-active' : ''
+                  }`}
+                >
+                  {renderCanvasPane('top', true)}
+                </div>
+                <div className="quad-pane quad-pane-3d">
+                  <Preview3D
+                    ref={preview3DRef}
+                    parts={store.activeStage.parts}
+                    ghostParts={ghostParts}
+                    selectedIds={store.selectedIds}
+                    hoveredPartId={store.hoveredPartId}
+                    activePlane={store.activePlane}
+                    expanded={false}
+                    inQuadPane
+                    fitKey={fitKey}
+                    onToggleExpand={() => store.setViewLayout('single')}
+                    onSelectPart={handleSelectFrom3D}
+                    onHoverPart={store.setHoveredPartId}
+                  />
+                </div>
+                <div
+                  className={`quad-pane ${
+                    store.activePlane === 'front' ? 'is-active' : ''
+                  }`}
+                >
+                  {renderCanvasPane('front', true)}
+                </div>
+                <div
+                  className={`quad-pane ${
+                    store.activePlane === 'side' ? 'is-active' : ''
+                  }`}
+                >
+                  {renderCanvasPane('side', true)}
+                </div>
+              </div>
+            ) : (
+              <>
+                {renderCanvasPane(store.activePlane, false)}
 
-            <Preview3D
-              ref={preview3DRef}
-              parts={store.activeStage.parts}
-              ghostParts={ghostParts}
-              selectedIds={store.selectedIds}
-              activePlane={store.activePlane}
-              expanded={previewExpanded}
-              fitKey={fitKey}
-              onToggleExpand={() => setPreviewExpanded((prev) => !prev)}
-              onSelectPart={handleSelectFrom3D}
-            />
+                <Preview3D
+                  ref={preview3DRef}
+                  parts={store.activeStage.parts}
+                  ghostParts={ghostParts}
+                  selectedIds={store.selectedIds}
+                  hoveredPartId={store.hoveredPartId}
+                  activePlane={store.activePlane}
+                  expanded={previewExpanded}
+                  fitKey={fitKey}
+                  onToggleExpand={() => setPreviewExpanded((prev) => !prev)}
+                  onSelectPart={handleSelectFrom3D}
+                  onHoverPart={store.setHoveredPartId}
+                />
+              </>
+            )}
           </div>
 
           <StageTabsBar store={store} />

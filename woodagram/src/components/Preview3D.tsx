@@ -131,10 +131,28 @@ const PREVIEW3D_STYLES = `
 :where(.preview3d-icon-btn) {
   padding: 3.5px 5.5px;
 }
+:where(.preview3d-explode-dock) {
+  position: absolute;
+  top: 38px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.9);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(27, 23, 20, 0.13);
+  box-shadow: 0 2px 8px rgba(18, 30, 42, 0.08);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #5C5142;
+}
 :where(.preview3d-explode-range) {
-  width: 48px;
+  width: 56px;
   height: 12px;
-  margin: 0 4px 0 1px;
+  margin: 0;
   accent-color: #C85A28;
   cursor: pointer;
 }
@@ -412,37 +430,19 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
               aria-label="3D Viewport Actions"
             >
               {parts.length > 1 && (
-                <>
-                  <button
-                    id="preview3d-explode-btn"
-                    type="button"
-                    title="Explode assembly visually to inspect interior joints & holes (exports stay assembled)"
-                    aria-pressed={isExploded}
-                    className={`preview3d-btn ${
-                      isExploded ? 'preview3d-btn-active' : ''
-                    }`}
-                    onClick={toggleExplode}
-                  >
-                    <Layers size={11} strokeWidth={2.2} />
-                    {(expanded || inQuadPane || isExploded) && (
-                      <span>Explode</span>
-                    )}
-                  </button>
-                  {isExploded && (
-                    <input
-                      id="preview3d-explode-slider"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(explodeAmount * 100)}
-                      aria-label="Exploded view spread"
-                      className="preview3d-explode-range"
-                      onChange={(e) =>
-                        setExplodeAmount(Number(e.target.value) / 100)
-                      }
-                    />
-                  )}
-                </>
+                <button
+                  id="preview3d-explode-btn"
+                  type="button"
+                  title="Explode assembly visually to inspect interior joints & holes (exports stay assembled)"
+                  aria-pressed={isExploded}
+                  className={`preview3d-btn ${
+                    isExploded ? 'preview3d-btn-active' : ''
+                  }`}
+                  onClick={toggleExplode}
+                >
+                  <Layers size={11} strokeWidth={2.2} />
+                  <span>Explode</span>
+                </button>
               )}
 
               <button
@@ -476,6 +476,22 @@ export const Preview3D = forwardRef<Preview3DHandle, Preview3DProps>(
               )}
             </div>
           </div>
+
+          {parts.length > 1 && isExploded && (
+            <div className="preview3d-explode-dock">
+              <span>Spread</span>
+              <input
+                id="preview3d-explode-slider"
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(explodeAmount * 100)}
+                aria-label="Exploded view spread"
+                className="preview3d-explode-range"
+                onChange={(e) => setExplodeAmount(Number(e.target.value) / 100)}
+              />
+            </div>
+          )}
 
           <div className="preview3d-axis-legend" aria-hidden="true">
             <span className="p3d-ax-x">W</span>

@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { DisplayUnit, WorldPoint2D } from '../../types/project';
 import {
   RULER_LEFT,
@@ -26,6 +27,10 @@ export function CanvasRulers({
   unit,
   cursorWorld,
 }: CanvasRulersProps) {
+  const reactId = useId().replace(/:/g, '');
+  const topClipId = `wdg-top-ruler-clip-${reactId}`;
+  const leftClipId = `wdg-left-ruler-clip-${reactId}`;
+
   if (width <= RULER_LEFT || height <= RULER_TOP) {
     return null;
   }
