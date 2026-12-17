@@ -884,6 +884,7 @@ export function hollowLumpIntoPanels(
     includeLeft?: boolean;
     includeRight?: boolean;
     includeBack?: boolean;
+    includeFront?: boolean;
   }
 ): WoodPart[] {
   const includeTop = options.includeTop ?? true;
@@ -891,11 +892,13 @@ export function hollowLumpIntoPanels(
   const includeLeft = options.includeLeft ?? true;
   const includeRight = options.includeRight ?? true;
   const includeBack = options.includeBack ?? false;
+  const includeFront = options.includeFront ?? false;
 
   const rawT = Math.max(1, options.boardThicknessMm);
 
   const yBoardCount = (includeTop ? 1 : 0) + (includeBottom ? 1 : 0);
-  const needsInnerHeight = includeLeft || includeRight || includeBack;
+  const needsInnerHeight =
+    includeLeft || includeRight || includeBack || includeFront;
   let yBoardT = 0;
   if (yBoardCount === 2) {
     yBoardT =
@@ -915,15 +918,16 @@ export function hollowLumpIntoPanels(
   const innerHeight = Math.max(0, part.height - topT - bottomT);
 
   const xBoardCount = (includeLeft ? 1 : 0) + (includeRight ? 1 : 0);
+  const needsInnerWidth = includeBack || includeFront;
   let xBoardT = 0;
   if (xBoardCount === 2) {
     xBoardT =
-      includeBack && part.width >= 3
+      needsInnerWidth && part.width >= 3
         ? Math.min(rawT, (part.width - 1) * 0.5)
         : Math.min(rawT, part.width * 0.5);
   } else if (xBoardCount === 1) {
     xBoardT =
-      includeBack && part.width >= 2
+      needsInnerWidth && part.width >= 2
         ? Math.min(rawT, part.width - 1)
         : Math.min(rawT, part.width);
   }
@@ -933,7 +937,15 @@ export function hollowLumpIntoPanels(
   const innerX = part.x + leftT;
   const innerWidth = Math.max(0, part.width - leftT - rightT);
 
-  const backT = includeBack ? Math.min(rawT, part.depth) : 0;
+  const zCapCount = (includeBack ? 1 : 0) + (includeFront ? 1 : 0);
+  const zCapT =
+    zCapCount === 2
+      ? Math.min(rawT, part.depth * 0.5)
+      : zCapCount === 1
+      ? Math.min(rawT, part.depth)
+      : 0;
+  const backT = includeBack ? zCapT : 0;
+  const frontT = includeFront ? zCapT : 0;
 
   const makeBoxPanel = (
     name: string,
@@ -1037,5 +1049,618 @@ export function hollowLumpIntoPanels(
     );
   }
 
+  if (includeFront) {
+    pushIfValid(
+      makeBoxPanel(
+        'Front Panel',
+        innerX,
+        innerY,
+        part.z,
+        innerWidth,
+        innerHeight,
+        frontT
+      )
+    );
+  }
+
   return panels.length > 0 ? panels : [part];
 }
+
+/**
+ * Builds a counter-clockwise 2D stadium / capsule / router-slot polygon
+ * around segment `p1 -> p2` with semicircular endcaps of `radiusMm`.
+ */
+export function createCapsulePolygon2D(
+  p1: WorldPoint2D,
+  p2: WorldPoint2D,
+  radiusMm: number,
+  arcSegments = 14
+): WorldPoint2D[] {
+  const r = Math.max(0.5, radiusMm);
+  const segs = Math.max(6, Math.round(arcSegments));
+  const du = p2.u - p1.u;
+  const dv = p2.v - p1.v;
+  const dist = Math.hypot(du, dv);
+  if (dist < 0.5) {
+    return createCirclePolygon2D(p1.u, p1.v, r, segs * 2);
+  }
+
+  const baseAngle = Math.atan2(dv, du);
+  const pts: WorldPoint2D[] = [];
+
+  // Semicircle around p2 from (baseAngle - PI/2) to (baseAngle + PI/2)
+  for (let i = 0; i <= segs; i++) {
+    const theta = baseAngle - Math.PI * 0.5 + (Math.PI * i) / segs;
+    pts.push({
+      u: p2.u + r * Math.cos(theta),
+      v: p2.v + r * Math.sin(theta),
+    });
+  }
+
+  // Semicircle around p1 from (baseAngle + PI/2) to (baseAngle + 3*PI/2)
+  for (let i = 0; i <= segs; i++) {
+    const theta = baseAngle + Math.PI * 0.5 + (Math.PI * i) / segs;
+    pts.push({
+      u: p1.u + r * Math.cos(theta),
+      v: p1.v + r * Math.sin(theta),
+    });
+  }
+
+  return pts;
+}
+
+function buildRoundedOrChamferedCorners(
+  pts: WorldPoint2D[],
+  selectedIndices: Set<number>,
+  options: {
+    mode: 'fillet' | 'chamfer';
+    radiusMm: number;
+    arcSegments?: number;
+  }
+): WorldPoint2D[] {
+  const n = pts.length;
+  if (n < 3 || options.radiusMm <= 0.1 || selectedIndices.size === 0) {
+    return pts;
+  }
+
+  const arcSegs = Math.max(4, Math.round(options.arcSegments ?? 10));
+  const out: WorldPoint2D[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const curr = pts[i];
+    if (!selectedIndices.has(i)) {
+      out.push(curr);
+      continue;
+    }
+
+    const prev = pts[(i - 1 + n) % n];
+    const next = pts[(i + 1) % n];
+
+    const vPrevU = prev.u - curr.u;
+    const vPrevV = prev.v - curr.v;
+    const vNextU = next.u - curr.u;
+    const vNextV = next.v - curr.v;
+
+    const lenPrev = Math.hypot(vPrevU, vPrevV);
+    const lenNext = Math.hypot(vNextU, vNextV);
+
+    if (lenPrev < 1 || lenNext < 1) {
+      out.push(curr);
+      continue;
+    }
+
+    const dPrevU = vPrevU / lenPrev;
+    const dPrevV = vPrevV / lenPrev;
+    const dNextU = vNextU / lenNext;
+    const dNextV = vNextV / lenNext;
+
+    const dot = Math.max(-1, Math.min(1, dPrevU * dNextU + dPrevV * dNextV));
+    const theta = Math.acos(dot);
+
+    // Skip nearly straight or degenerate needle vertices
+    if (theta > (172 * Math.PI) / 180 || theta < (8 * Math.PI) / 180) {
+      out.push(curr);
+      continue;
+    }
+
+    const maxTrimPrev = lenPrev * (selectedIndices.has((i - 1 + n) % n) ? 0.45 : 0.85);
+    const maxTrimNext = lenNext * (selectedIndices.has((i + 1) % n) ? 0.45 : 0.85);
+    const maxTrim = Math.min(maxTrimPrev, maxTrimNext);
+
+    if (options.mode === 'chamfer') {
+      const trim = Math.min(options.radiusMm, maxTrim);
+      if (trim < 0.25) {
+        out.push(curr);
+        continue;
+      }
+      out.push({
+        u: curr.u + dPrevU * trim,
+        v: curr.v + dPrevV * trim,
+      });
+      out.push({
+        u: curr.u + dNextU * trim,
+        v: curr.v + dNextV * trim,
+      });
+      continue;
+    }
+
+    // Fillet tangent arc
+    const halfTheta = theta * 0.5;
+    const tanHalf = Math.tan(halfTheta);
+    if (tanHalf < 1e-4) {
+      out.push(curr);
+      continue;
+    }
+
+    const desiredTrim = options.radiusMm / tanHalf;
+    const trim = Math.min(desiredTrim, maxTrim);
+    if (trim < 0.25) {
+      out.push(curr);
+      continue;
+    }
+
+    const rEff = trim * tanHalf;
+    const pStart = {
+      u: curr.u + dPrevU * trim,
+      v: curr.v + dPrevV * trim,
+    };
+    const pEnd = {
+      u: curr.u + dNextU * trim,
+      v: curr.v + dNextV * trim,
+    };
+
+    const bisU = dPrevU + dNextU;
+    const bisV = dPrevV + dNextV;
+    const bisLen = Math.hypot(bisU, bisV);
+    if (bisLen < 1e-6) {
+      out.push(pStart, pEnd);
+      continue;
+    }
+
+    const centerDist = rEff / Math.sin(halfTheta);
+    const center = {
+      u: curr.u + (bisU / bisLen) * centerDist,
+      v: curr.v + (bisV / bisLen) * centerDist,
+    };
+
+    const aStart = Math.atan2(pStart.v - center.v, pStart.u - center.u);
+    let delta = Math.atan2(pEnd.v - center.v, pEnd.u - center.u) - aStart;
+    while (delta <= -Math.PI) delta += Math.PI * 2;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+
+    for (let s = 0; s <= arcSegs; s++) {
+      const a = aStart + (delta * s) / arcSegs;
+      out.push({
+        u: center.u + rEff * Math.cos(a),
+        v: center.v + rEff * Math.sin(a),
+      });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Rounds (`'fillet'`) or bevels (`'chamfer'`) the outer corner of `part` nearest `targetWorld` in `plane`.
+ */
+export function modifyPartCorner2D(
+  part: WoodPart,
+  plane: PlaneId,
+  targetWorld: WorldPoint2D,
+  options: {
+    mode: 'fillet' | 'chamfer';
+    radiusMm: number;
+    arcSegments?: number;
+  }
+): WoodPart {
+  if (
+    part.shape !== 'box' &&
+    !(part.shape === 'polygon' && part.extrudePlane === plane)
+  ) {
+    return part;
+  }
+
+  const pts = getPartWorldOutline2D(part, plane);
+  if (pts.length < 3) return part;
+
+  let bestIdx = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const d = Math.hypot(pts[i].u - targetWorld.u, pts[i].v - targetWorld.v);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+
+  const nextOuter = buildRoundedOrChamferedCorners(
+    pts,
+    new Set([bestIdx]),
+    options
+  );
+  const holesWorld = getPartWorldHoles2D(part, plane);
+  const rebuilt = buildWorldPolygonPartWithHoles(
+    part,
+    plane,
+    nextOuter,
+    holesWorld,
+    part.name
+  );
+  if (!rebuilt) return part;
+  return { ...rebuilt, id: part.id, name: part.name };
+}
+
+/**
+ * Rounds (`'fillet'`) or bevels (`'chamfer'`) all sharp outer corners of `part` in `plane`.
+ */
+export function modifyAllPartCorners2D(
+  part: WoodPart,
+  plane: PlaneId,
+  options: {
+    mode: 'fillet' | 'chamfer';
+    radiusMm: number;
+    arcSegments?: number;
+  }
+): WoodPart {
+  if (
+    part.shape !== 'box' &&
+    !(part.shape === 'polygon' && part.extrudePlane === plane)
+  ) {
+    return part;
+  }
+
+  const pts = getPartWorldOutline2D(part, plane);
+  if (pts.length < 3) return part;
+
+  const sharpIndices = new Set<number>();
+  for (let i = 0; i < pts.length; i++) {
+    sharpIndices.add(i);
+  }
+
+  const nextOuter = buildRoundedOrChamferedCorners(pts, sharpIndices, options);
+  const holesWorld = getPartWorldHoles2D(part, plane);
+  const rebuilt = buildWorldPolygonPartWithHoles(
+    part,
+    plane,
+    nextOuter,
+    holesWorld,
+    part.name
+  );
+  if (!rebuilt) return part;
+  return { ...rebuilt, id: part.id, name: part.name };
+}
+
+/**
+ * Aligns 2 or more parts along their collective 2D bounding box in `plane`.
+ */
+export function alignPartsInPlane(
+  parts: WoodPart[],
+  plane: PlaneId,
+  alignment: 'left' | 'center' | 'right' | 'bottom' | 'middle' | 'top'
+): WoodPart[] {
+  if (parts.length < 2) return parts;
+  const boundsList = parts.map((p) => getPartBounds2D(p, plane));
+  const minU = Math.min(...boundsList.map((b) => b.u));
+  const maxU = Math.max(...boundsList.map((b) => b.u + b.uSpan));
+  const minV = Math.min(...boundsList.map((b) => b.v));
+  const maxV = Math.max(...boundsList.map((b) => b.v + b.vSpan));
+  const midU = (minU + maxU) * 0.5;
+  const midV = (minV + maxV) * 0.5;
+
+  return parts.map((part, idx) => {
+    if (part.locked) return part;
+    const b = boundsList[idx];
+    switch (alignment) {
+      case 'left':
+        return setPartBounds2D(part, plane, { u: minU });
+      case 'center':
+        return setPartBounds2D(part, plane, { u: midU - b.uSpan * 0.5 });
+      case 'right':
+        return setPartBounds2D(part, plane, { u: maxU - b.uSpan });
+      case 'bottom':
+        return setPartBounds2D(part, plane, { v: minV });
+      case 'middle':
+        return setPartBounds2D(part, plane, { v: midV - b.vSpan * 0.5 });
+      case 'top':
+        return setPartBounds2D(part, plane, { v: maxV - b.vSpan });
+    }
+  });
+}
+
+/**
+ * Distributes 3 or more parts with equal clear gaps along `horizontal` (`u`) or `vertical` (`v`) in `plane`.
+ */
+export function distributePartsInPlane(
+  parts: WoodPart[],
+  plane: PlaneId,
+  axis: 'horizontal' | 'vertical'
+): WoodPart[] {
+  if (parts.length < 3) return parts;
+
+  const entries = parts.map((part) => ({
+    part,
+    b: getPartBounds2D(part, plane),
+  }));
+
+  const sorted = [...entries].sort((a, b) =>
+    axis === 'horizontal'
+      ? a.b.u + a.b.uSpan * 0.5 - (b.b.u + b.b.uSpan * 0.5)
+      : a.b.v + a.b.vSpan * 0.5 - (b.b.v + b.b.vSpan * 0.5)
+  );
+
+  const minEdge =
+    axis === 'horizontal'
+      ? Math.min(...sorted.map((e) => e.b.u))
+      : Math.min(...sorted.map((e) => e.b.v));
+  const maxEdge =
+    axis === 'horizontal'
+      ? Math.max(...sorted.map((e) => e.b.u + e.b.uSpan))
+      : Math.max(...sorted.map((e) => e.b.v + e.b.vSpan));
+
+  const totalPartSpan = sorted.reduce(
+    (sum, e) => sum + (axis === 'horizontal' ? e.b.uSpan : e.b.vSpan),
+    0
+  );
+  const gap = (maxEdge - minEdge - totalPartSpan) / (sorted.length - 1);
+
+  const updatedById = new Map<string, WoodPart>();
+  let cursor = minEdge;
+  for (const entry of sorted) {
+    const span = axis === 'horizontal' ? entry.b.uSpan : entry.b.vSpan;
+    if (!entry.part.locked) {
+      const nextCoord = Math.round(cursor * 100) / 100;
+      updatedById.set(
+        entry.part.id,
+        axis === 'horizontal'
+          ? setPartBounds2D(entry.part, plane, { u: nextCoord })
+          : setPartBounds2D(entry.part, plane, { v: nextCoord })
+      );
+    }
+    cursor += span + gap;
+  }
+
+  return parts.map((p) => updatedById.get(p.id) ?? p);
+}
+
+/**
+ * Repeats `parts` into a linear array of `count` total copies along `u`, `v`, or `w` of `plane`.
+ */
+export function linearArrayParts(
+  parts: WoodPart[],
+  plane: PlaneId,
+  options: {
+    axis: 'u' | 'v' | 'w';
+    count: number;
+    spacingMode: 'gap' | 'step';
+    amountMm: number;
+  }
+): WoodPart[] {
+  const count = Math.max(2, Math.min(24, Math.round(options.count)));
+  if (parts.length === 0) return [];
+
+  const boundsList = parts.map((p) => getPartBounds2D(p, plane));
+  let groupSpan = 0;
+  if (options.axis === 'u') {
+    const minU = Math.min(...boundsList.map((b) => b.u));
+    const maxU = Math.max(...boundsList.map((b) => b.u + b.uSpan));
+    groupSpan = maxU - minU;
+  } else if (options.axis === 'v') {
+    const minV = Math.min(...boundsList.map((b) => b.v));
+    const maxV = Math.max(...boundsList.map((b) => b.v + b.vSpan));
+    groupSpan = maxV - minV;
+  } else {
+    const minW = Math.min(...boundsList.map((b) => b.w));
+    const maxW = Math.max(...boundsList.map((b) => b.w + b.wSpan));
+    groupSpan = maxW - minW;
+  }
+
+  const stepMm =
+    options.spacingMode === 'gap'
+      ? groupSpan + options.amountMm
+      : options.amountMm;
+
+  const out: WoodPart[] = [...parts];
+  for (let k = 1; k < count; k++) {
+    const offset = Math.round(stepMm * k * 100) / 100;
+    for (let i = 0; i < parts.length; i++) {
+      const src = parts[i];
+      const b = boundsList[i];
+      const baseName = src.name.replace(/\s+\d+$/, '');
+      const shifted = setPartBounds2D(src, plane, {
+        u: options.axis === 'u' ? b.u + offset : b.u,
+        v: options.axis === 'v' ? b.v + offset : b.v,
+        w: options.axis === 'w' ? b.w + offset : b.w,
+      });
+      out.push({
+        ...shifted,
+        id: createId('part'),
+        name: `${baseName} ${k + 1}`,
+        points: clonePartPoints(src),
+        holes: clonePartHoles(src),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Snaps `parts` as a rigid group along the hidden 3rd axis (`w`) of `plane`
+ * relative to the rest of the stage's visible envelope (`near`, `center`, or `far`).
+ */
+export function snapPartsInThirdAxis(
+  parts: WoodPart[],
+  allStageParts: WoodPart[],
+  plane: PlaneId,
+  target: 'near' | 'center' | 'far'
+): WoodPart[] {
+  if (parts.length === 0) return [];
+
+  const selectedIdSet = new Set(parts.map((p) => p.id));
+  const otherVisible = allStageParts.filter(
+    (p) => p.visible !== false && !selectedIdSet.has(p.id)
+  );
+
+  const selBounds = parts.map((p) => getPartBounds2D(p, plane));
+  const groupMinW = Math.min(...selBounds.map((b) => b.w));
+  const groupMaxW = Math.max(...selBounds.map((b) => b.w + b.wSpan));
+  const groupSpanW = groupMaxW - groupMinW;
+
+  let refMinW = 0;
+  let refMaxW = groupSpanW;
+
+  if (otherVisible.length > 0) {
+    const otherBounds = otherVisible.map((p) => getPartBounds2D(p, plane));
+    refMinW = Math.min(...otherBounds.map((b) => b.w));
+    refMaxW = Math.max(...otherBounds.map((b) => b.w + b.wSpan));
+    if (plane === 'top' && target === 'near') {
+      refMinW = 0;
+    }
+  }
+
+  let targetGroupMinW = groupMinW;
+  if (target === 'near') {
+    targetGroupMinW = refMinW;
+  } else if (target === 'center') {
+    targetGroupMinW = (refMinW + refMaxW) * 0.5 - groupSpanW * 0.5;
+  } else {
+    targetGroupMinW = refMaxW - groupSpanW;
+  }
+
+  const deltaW = Math.round((targetGroupMinW - groupMinW) * 100) / 100;
+  return parts.map((part, idx) => {
+    if (part.locked) return part;
+    const b = selBounds[idx];
+    return setPartBounds2D(part, plane, {
+      w: Math.round((b.w + deltaW) * 100) / 100,
+    });
+  });
+}
+
+export interface NeighborGapMeasurement {
+  direction: 'left' | 'right' | 'down' | 'up';
+  gapMm: number;
+  fromU: number;
+  fromV: number;
+  toU: number;
+  toV: number;
+  refLabel: string;
+}
+
+/**
+ * Computes clear perpendicular gap distances from `targetBox` to the nearest non-overlapping
+ * neighbor boards (and `Floor 0` in `front`/`side` views) along `left`, `right`, `down`, `up`.
+ */
+export function computeNearestNeighborGaps2D(
+  targetBox: { minU: number; maxU: number; minV: number; maxV: number },
+  otherParts: WoodPart[],
+  plane: PlaneId
+): NeighborGapMeasurement[] {
+  const visibleOthers = otherParts.filter((p) => p.visible !== false);
+
+  let bestLeft: NeighborGapMeasurement | null = null;
+  let bestRight: NeighborGapMeasurement | null = null;
+  let bestDown: NeighborGapMeasurement | null = null;
+  let bestUp: NeighborGapMeasurement | null = null;
+
+  for (const other of visibleOthers) {
+    const ob = getPartBounds2D(other, plane);
+    const oMinU = ob.u;
+    const oMaxU = ob.u + ob.uSpan;
+    const oMinV = ob.v;
+    const oMaxV = ob.v + ob.vSpan;
+
+    // Horizontal neighbors (require vertical interval overlap)
+    const overlapVMin = Math.max(targetBox.minV, oMinV);
+    const overlapVMax = Math.min(targetBox.maxV, oMaxV);
+    if (overlapVMax - overlapVMin >= 1) {
+      const midV = (overlapVMin + overlapVMax) * 0.5;
+      if (oMaxU <= targetBox.minU - 0.5) {
+        const gap = targetBox.minU - oMaxU;
+        if (gap <= 5000 && (!bestLeft || gap < bestLeft.gapMm)) {
+          bestLeft = {
+            direction: 'left',
+            gapMm: gap,
+            fromU: targetBox.minU,
+            fromV: midV,
+            toU: oMaxU,
+            toV: midV,
+            refLabel: other.name,
+          };
+        }
+      } else if (oMinU >= targetBox.maxU + 0.5) {
+        const gap = oMinU - targetBox.maxU;
+        if (gap <= 5000 && (!bestRight || gap < bestRight.gapMm)) {
+          bestRight = {
+            direction: 'right',
+            gapMm: gap,
+            fromU: targetBox.maxU,
+            fromV: midV,
+            toU: oMinU,
+            toV: midV,
+            refLabel: other.name,
+          };
+        }
+      }
+    }
+
+    // Vertical neighbors (require horizontal interval overlap)
+    const overlapUMin = Math.max(targetBox.minU, oMinU);
+    const overlapUMax = Math.min(targetBox.maxU, oMaxU);
+    if (overlapUMax - overlapUMin >= 1) {
+      const midU = (overlapUMin + overlapUMax) * 0.5;
+      if (oMaxV <= targetBox.minV - 0.5) {
+        const gap = targetBox.minV - oMaxV;
+        if (gap <= 5000 && (!bestDown || gap < bestDown.gapMm)) {
+          bestDown = {
+            direction: 'down',
+            gapMm: gap,
+            fromU: midU,
+            fromV: targetBox.minV,
+            toU: midU,
+            toV: oMaxV,
+            refLabel: other.name,
+          };
+        }
+      } else if (oMinV >= targetBox.maxV + 0.5) {
+        const gap = oMinV - targetBox.maxV;
+        if (gap <= 5000 && (!bestUp || gap < bestUp.gapMm)) {
+          bestUp = {
+            direction: 'up',
+            gapMm: gap,
+            fromU: midU,
+            fromV: targetBox.maxV,
+            toU: midU,
+            toV: oMinV,
+            refLabel: other.name,
+          };
+        }
+      }
+    }
+  }
+
+  // Floor (v = 0) clearance in front and side views when floating above floor
+  if (
+    (plane === 'front' || plane === 'side') &&
+    targetBox.minV >= 0.5 &&
+    (!bestDown || targetBox.minV < bestDown.gapMm)
+  ) {
+    const midU = (targetBox.minU + targetBox.maxU) * 0.5;
+    bestDown = {
+      direction: 'down',
+      gapMm: targetBox.minV,
+      fromU: midU,
+      fromV: targetBox.minV,
+      toU: midU,
+      toV: 0,
+      refLabel: 'Floor',
+    };
+  }
+
+  const out: NeighborGapMeasurement[] = [];
+  if (bestLeft) out.push(bestLeft);
+  if (bestRight) out.push(bestRight);
+  if (bestDown) out.push(bestDown);
+  if (bestUp) out.push(bestUp);
+  return out;
+}
+

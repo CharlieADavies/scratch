@@ -7,21 +7,27 @@ import type {
   Point2D,
   ProjectStage,
   TextureId,
+  ViewLayout,
   WoodPart,
   WoodagramProject,
 } from '../types/project';
 import {
   STARTER_TEMPLATES,
+  alignPartsInPlane,
   computeAssemblyBounds,
   createDefaultProject,
   createId,
   createPresetShapePart,
+  distributePartsInPlane,
   dropPartsToFloor,
   duplicateParts,
   hollowLumpIntoPanels,
+  linearArrayParts,
   mirrorCopyPartsInPlane,
+  modifyAllPartCorners2D,
   reflectPartsInPlane,
   rotateParts90InPlane,
+  snapPartsInThirdAxis,
   splitPartEqualSlices,
 } from '../engine';
 import {
@@ -38,6 +44,14 @@ export interface HollowLumpOptions {
   includeLeft: boolean;
   includeRight: boolean;
   includeBack: boolean;
+  includeFront?: boolean;
+}
+
+export interface ArrayPartsOptions {
+  axis: 'u' | 'v' | 'w';
+  count: number;
+  spacingMode: 'gap' | 'step';
+  amountMm: number;
 }
 
 interface HistoryState {
@@ -110,8 +124,30 @@ export function useProjectStore() {
   const [clipboard, setClipboard] = useState<WoodPart[]>([]);
   const [activePlane, setActivePlane] = useState<PlaneId>('front');
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
+  const [viewLayout, setViewLayout] = useState<ViewLayout>('single');
+  const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
+  const [xrayMode, setXrayMode] = useState<boolean>(false);
+  const [showOverallDims, setShowOverallDims] = useState<boolean>(true);
   const [ghostPreviousStage, setGhostPreviousStage] = useState<boolean>(false);
   const [sawKerfMm, setSawKerfMm] = useState<number>(0);
+  const [drillDiameterMm, setDrillDiameterMmRaw] = useState<number>(32);
+  const [cornerRadiusMm, setCornerRadiusMmRaw] = useState<number>(15);
+  const [plankCount, setPlankCountRaw] = useState<number>(3);
+
+  const setDrillDiameterMm = useCallback((mm: number) => {
+    if (!Number.isFinite(mm)) return;
+    setDrillDiameterMmRaw(Math.max(1, Math.round(mm * 100) / 100));
+  }, []);
+
+  const setCornerRadiusMm = useCallback((mm: number) => {
+    if (!Number.isFinite(mm)) return;
+    setCornerRadiusMmRaw(Math.max(0.5, Math.round(mm * 100) / 100));
+  }, []);
+
+  const setPlankCount = useCallback((count: number) => {
+    if (!Number.isFinite(count)) return;
+    setPlankCountRaw(Math.max(2, Math.min(12, Math.round(count))));
+  }, []);
 
   /**
    * Holds the pre-drag project snapshot while transient `updateParts(..., false)`
@@ -263,6 +299,7 @@ export function useProjectStore() {
     (stageId: string) => {
       transientSnapshotRef.current = null;
       setSelectedIds([]);
+      setHoveredPartId(null);
       updateProjectSettings((curr) => {
         if (!curr.stages.some((s) => s.id === stageId)) return curr;
         return { ...curr, activeStageId: stageId };
@@ -321,6 +358,7 @@ export function useProjectStore() {
         };
       });
       setSelectedIds(newSelectedIds);
+      setHoveredPartId(null);
       setGhostPreviousStage(true);
     },
     [commitProjectChange]
@@ -343,6 +381,7 @@ export function useProjectStore() {
       };
     });
     setSelectedIds([]);
+    setHoveredPartId(null);
   }, [commitProjectChange]);
 
   const renameStage = useCallback(
@@ -380,6 +419,7 @@ export function useProjectStore() {
         };
       });
       setSelectedIds([]);
+      setHoveredPartId(null);
     },
     [commitProjectChange]
   );
@@ -575,6 +615,7 @@ export function useProjectStore() {
       )
     );
     setSelectedIds((prev) => prev.filter((id) => !unlockedIds.has(id)));
+    setHoveredPartId((prev) => (prev && unlockedIds.has(prev) ? null : prev));
   }, [validSelectedIds, activeStage.parts, commitProjectChange]);
 
   const copySelected = useCallback(() => {
@@ -657,6 +698,78 @@ export function useProjectStore() {
     [selectedParts, updateParts]
   );
 
+  const alignSelected = useCallback(
+    (alignment: 'left' | 'center' | 'right' | 'bottom' | 'middle' | 'top') => {
+      if (selectedParts.length < 2) return;
+      if (!selectedParts.some((p) => !p.locked)) return;
+      const aligned = alignPartsInPlane(selectedParts, activePlane, alignment);
+      const unlockedAligned = aligned.filter((p) => !p.locked);
+      if (unlockedAligned.length === 0) return;
+      updateParts(unlockedAligned, true);
+    },
+    [selectedParts, activePlane, updateParts]
+  );
+
+  const distributeSelected = useCallback(
+    (axis: 'horizontal' | 'vertical') => {
+      const unlocked = selectedParts.filter((p) => !p.locked);
+      if (unlocked.length < 3) return;
+      const distributed = distributePartsInPlane(unlocked, activePlane, axis);
+      updateParts(distributed, true);
+    },
+    [selectedParts, activePlane, updateParts]
+  );
+
+  const arraySelected = useCallback(
+    (options: ArrayPartsOptions) => {
+      if (selectedParts.length === 0 || options.count < 2) return;
+      const arrayed = linearArrayParts(selectedParts, activePlane, options);
+      const sourceIds = new Set(selectedParts.map((p) => p.id));
+      const newCopies = arrayed.filter((p) => !sourceIds.has(p.id));
+      if (newCopies.length === 0) return;
+
+      commitProjectChange((curr) =>
+        mapActiveStageParts(curr, (parts) => [...parts, ...newCopies])
+      );
+      setSelectedIds([
+        ...selectedParts.map((p) => p.id),
+        ...newCopies.map((p) => p.id),
+      ]);
+    },
+    [selectedParts, activePlane, commitProjectChange]
+  );
+
+  const snapSelectedInThirdAxis = useCallback(
+    (target: 'near' | 'center' | 'far') => {
+      const unlocked = selectedParts.filter((p) => !p.locked);
+      if (unlocked.length === 0) return;
+      const snapped = snapPartsInThirdAxis(
+        unlocked,
+        activeStage.parts,
+        activePlane,
+        target
+      );
+      updateParts(snapped, true);
+    },
+    [selectedParts, activeStage.parts, activePlane, updateParts]
+  );
+
+  const roundAllSelectedCorners = useCallback(
+    (mode: 'fillet' | 'chamfer', radiusMm?: number) => {
+      const unlocked = selectedParts.filter((p) => !p.locked);
+      if (unlocked.length === 0) return;
+      const effectiveRadius = radiusMm ?? cornerRadiusMm;
+      const updated = unlocked.map((part) =>
+        modifyAllPartCorners2D(part, activePlane, {
+          mode,
+          radiusMm: effectiveRadius,
+        })
+      );
+      updateParts(updated, true);
+    },
+    [selectedParts, activePlane, cornerRadiusMm, updateParts]
+  );
+
   const splitSelectedIntoSlices = useCallback(
     (axis: 'horizontal' | 'vertical', count: number, gapMm?: number) => {
       const unlocked = selectedParts.filter((p) => !p.locked);
@@ -735,11 +848,19 @@ export function useProjectStore() {
   );
 
   /**
-   * Quick 1-click draw.io-style insert from LeftPalette ("+ Add") so users who
-   * prefer clicking to drop a shape onto the workbench can do so effortlessly.
+   * Quick 1-click insert helper for dropping a preset shape onto the workbench.
    */
   const quickInsertShape = useCallback(
-    (shapeKind: 'box' | 'wedge' | 'trapezoid' | 'cylinder' | 'polygon') => {
+    (
+      shapeKind:
+        | 'box'
+        | 'wedge'
+        | 'gable'
+        | 'trapezoid'
+        | 'arch'
+        | 'cylinder'
+        | 'polygon'
+    ) => {
       const bounds = computeAssemblyBounds(
         activeStage.parts.filter((p) => p.visible !== false)
       );
@@ -767,9 +888,11 @@ export function useProjectStore() {
       const labelMap: Record<typeof shapeKind, string> = {
         box: 'Board',
         wedge: 'Sloped Wedge',
+        gable: 'Gable Board',
         trapezoid: 'Mitred Board',
+        arch: 'Arched Board',
         cylinder: 'Round Dowel',
-        polygon: 'Gable Piece',
+        polygon: 'Custom Piece',
       };
 
       const count = activeStage.parts.length + 1;
@@ -810,6 +933,7 @@ export function useProjectStore() {
       future: [],
     });
     setSelectedIds([]);
+    setHoveredPartId(null);
     setActiveTool('select');
     setGhostPreviousStage(false);
   }, []);
@@ -862,8 +986,15 @@ export function useProjectStore() {
     clipboard,
     activePlane,
     activeTool,
+    viewLayout,
+    hoveredPartId,
+    xrayMode,
+    showOverallDims,
     ghostPreviousStage,
     sawKerfMm,
+    drillDiameterMm,
+    cornerRadiusMm,
+    plankCount,
     activeStage,
     previousStage,
     canUndo: past.length > 0,
@@ -879,8 +1010,15 @@ export function useProjectStore() {
     setDefaultTexture,
     setActivePlane,
     setActiveTool,
+    setViewLayout,
+    setHoveredPartId,
+    setXrayMode,
+    setShowOverallDims,
     setGhostPreviousStage,
     setSawKerfMm,
+    setDrillDiameterMm,
+    setCornerRadiusMm,
+    setPlankCount,
 
     // Stage / View actions
     setActiveStage,
@@ -905,6 +1043,11 @@ export function useProjectStore() {
     rotateSelected90,
     dropSelectedToFloor,
     applyTextureToSelected,
+    alignSelected,
+    distributeSelected,
+    arraySelected,
+    snapSelectedInThirdAxis,
+    roundAllSelectedCorners,
     splitSelectedIntoSlices,
     hollowSelectedLump,
     quickInsertShape,

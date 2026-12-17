@@ -458,6 +458,19 @@ describe('Babylon 3D Cartoon Woodworking Renderer', () => {
     expect(objText).not.toContain('GhostLump');
     expect(pngDataUrl.startsWith('data:image/png;base64,')).toBe(true);
 
+    // Verify Exploded View offsets visual mesh positions without altering exported STL/OBJ/GLB coordinates!
+    controller.setExplodeFactor(0.65);
+    const meshesWhileExploded = controller.getExportablePartMeshes();
+    expect(
+      meshesWhileExploded.some((m) => m.position.length() > 1)
+    ).toBe(true);
+
+    const objWhileExploded = await controller.exportOBJ().text();
+    expect(objWhileExploded).toBe(objText);
+
+    controller.setHoveredPartId('leg-a');
+    expect(controller.getHoveredPartId()).toBe('leg-a');
+
     controller.dispose();
   });
 });

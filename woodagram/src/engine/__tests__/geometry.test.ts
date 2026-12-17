@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   STARTER_TEMPLATES,
+  alignPartsInPlane,
   buildWorldPolygonPartWithHoles,
   computeAssemblyBounds,
+  computeNearestNeighborGaps2D,
+  createCapsulePolygon2D,
   createCirclePolygon2D,
   createDefaultProject,
   createId,
   createPresetShapePart,
   createRectPolygon2D,
   cutPartWithPolygon2D,
+  distributePartsInPlane,
   dropPartsToFloor,
   duplicateParts,
   formatLength,
@@ -18,14 +22,18 @@ import {
   getPartWorldOutline2D,
   hitTestPart2D,
   hollowLumpIntoPanels,
+  linearArrayParts,
   mirrorCopyPartsInPlane,
   mmToUnit,
+  modifyAllPartCorners2D,
+  modifyPartCorner2D,
   normalizeWorldPolygonToPart,
   parseLengthInput,
   polygonSignedArea2D,
   reflectPartsInPlane,
   rotateParts90InPlane,
   setPartBounds2D,
+  snapPartsInThirdAxis,
   snapValue,
   splitPartByLine2D,
   splitPartEqualSlices,
@@ -1020,5 +1028,178 @@ describe('subtractive 2D cutting & hole operations', () => {
     expect(
       buildWorldPolygonPartWithHoles(base, 'front', outer, [hugeHole])
     ).toBeNull();
+  });
+
+  it('evaluates craft arithmetic expressions and fractional inches in parseLengthInput', () => {
+    expect(parseLengthInput('400 - 18*2', 'mm')).toBeCloseTo(364, 5);
+    expect(parseLengthInput('(600 - 54) / 3', 'mm')).toBeCloseTo(182, 5);
+    expect(parseLengthInput('24cm + 15mm', 'mm')).toBeCloseTo(255, 5);
+    expect(parseLengthInput('3/4"', 'mm')).toBeCloseTo(19.05, 5);
+    expect(parseLengthInput('1 1/2', 'in')).toBeCloseTo(38.1, 5);
+    expect(parseLengthInput('10 / 0', 'mm')).toBeNull();
+  });
+
+  it('supports gable and arch presets, capsule slots, corner fillets/chamfers, align/distribute, array, 3rd-axis snap, and neighbor gaps', () => {
+    const gable = createPresetShapePart({
+      shapeKind: 'gable',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 160,
+      vSpan: 200,
+      w: 0,
+      wSpan: 18,
+      texture: 'light-wood',
+    });
+    expect(gable.shape).toBe('polygon');
+    expect(gable.points).toHaveLength(5);
+
+    const arch = createPresetShapePart({
+      shapeKind: 'arch',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 140,
+      vSpan: 180,
+      w: 0,
+      wSpan: 18,
+      texture: 'medium-wood',
+    });
+    expect(arch.shape).toBe('polygon');
+    expect(arch.points!.length).toBeGreaterThan(15);
+
+    // Capsule carry-handle slot cutout inside arch board
+    const slot = createCapsulePolygon2D({ u: 45, v: 130 }, { u: 95, v: 130 }, 10);
+    const [slottedArch] = cutPartWithPolygon2D(arch, 'front', slot);
+    expect(slottedArch.holes).toHaveLength(1);
+    expect(hitTestPart2D(slottedArch, 'front', { u: 70, v: 130 })).toBe(false);
+
+    // Corner fillet & chamfer
+    const board = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 200,
+      vSpan: 100,
+      w: 0,
+      wSpan: 18,
+      texture: 'medium-wood',
+    });
+    const chamferedOne = modifyPartCorner2D(board, 'front', { u: 198, v: 98 }, {
+      mode: 'chamfer',
+      radiusMm: 20,
+    });
+    expect(chamferedOne.shape).toBe('polygon');
+    expect(chamferedOne.points).toHaveLength(5);
+
+    const filletedAll = modifyAllPartCorners2D(board, 'front', {
+      mode: 'fillet',
+      radiusMm: 15,
+      arcSegments: 8,
+    });
+    expect(filletedAll.shape).toBe('polygon');
+    expect(filletedAll.points!.length).toBeGreaterThan(20);
+    expect(
+      polygonSignedArea2D(getPartWorldOutline2D(filletedAll, 'front'))
+    ).toBeLessThan(200 * 100);
+
+    // Align, distribute, linear array, 3rd-axis snap, and neighbor gap measurements
+    const shelfA = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 20,
+      v: 0,
+      uSpan: 300,
+      vSpan: 18,
+      w: 0,
+      wSpan: 240,
+      texture: 'light-wood',
+      name: 'Bottom Shelf',
+    });
+    const shelfB = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 45,
+      v: 90,
+      uSpan: 300,
+      vSpan: 18,
+      w: 0,
+      wSpan: 200,
+      texture: 'light-wood',
+      name: 'Mid Shelf',
+    });
+    const shelfC = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 10,
+      v: 400,
+      uSpan: 300,
+      vSpan: 18,
+      w: 0,
+      wSpan: 240,
+      texture: 'light-wood',
+      name: 'Top Shelf',
+    });
+
+    const aligned = alignPartsInPlane([shelfA, shelfB, shelfC], 'front', 'left');
+    expect(aligned.every((p) => p.x === 10)).toBe(true);
+
+    const distributed = distributePartsInPlane(aligned, 'front', 'vertical');
+    // Total height 0..418 = 418; 3 * 18 = 54; clear gap = (418 - 54) / 2 = 182 => mid shelf y = 18 + 182 = 200
+    const midAfter = distributed.find((p) => p.id === shelfB.id)!;
+    expect(midAfter.y).toBeCloseTo(200, 4);
+
+    // Neighbor gaps from midAfter (y=200..218) to Bottom Shelf (y=0..18) and Top Shelf (y=400..418)
+    const gaps = computeNearestNeighborGaps2D(
+      { minU: 10, maxU: 310, minV: 200, maxV: 218 },
+      [distributed[0], distributed[2]],
+      'front'
+    );
+    expect(gaps.find((g) => g.direction === 'down')?.gapMm).toBeCloseTo(182, 4);
+    expect(gaps.find((g) => g.direction === 'up')?.gapMm).toBeCloseTo(182, 4);
+
+    // 3rd-axis snap: snap 15mm back panel flush to far back (z = 240 - 15 = 225)
+    const backBoard = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 10,
+      v: 0,
+      uSpan: 300,
+      vSpan: 418,
+      w: 0,
+      wSpan: 15,
+      texture: 'dark-wood',
+      name: 'Back Panel',
+    });
+    const [snappedFar] = snapPartsInThirdAxis(
+      [backBoard],
+      [...distributed, backBoard],
+      'front',
+      'far'
+    );
+    expect(snappedFar.z).toBeCloseTo(225, 4);
+
+    // Linear array: 4 slats with 20mm clear gap along u
+    const slat = createPresetShapePart({
+      shapeKind: 'box',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 40,
+      vSpan: 200,
+      w: 0,
+      wSpan: 15,
+      texture: 'medium-wood',
+      name: 'Slat',
+    });
+    const slats = linearArrayParts([slat], 'front', {
+      axis: 'u',
+      count: 4,
+      spacingMode: 'gap',
+      amountMm: 20,
+    });
+    expect(slats).toHaveLength(4);
+    expect(slats.map((s) => s.x)).toEqual([0, 60, 120, 180]);
   });
 });

@@ -49,6 +49,8 @@ const INK_OUTLINE_DEFAULT = new Color4(
   0x14 / 255,
   0.96
 );
+/** Warm golden-amber cross-view hover outline */
+const INK_OUTLINE_HOVERED = new Color4(0.88, 0.52, 0.16, 1.0);
 /** Vivid craft vermilion selection outline (#E04F16) */
 const INK_OUTLINE_SELECTED = new Color4(
   0xe0 / 255,
@@ -59,7 +61,16 @@ const INK_OUTLINE_SELECTED = new Color4(
 /** Subtle blueprint ghost outline */
 const INK_OUTLINE_GHOST = new Color4(0.28, 0.4, 0.54, 0.34);
 
+const EMISSIVE_HOVERED = new Color3(0.07, 0.04, 0.01);
 const EMISSIVE_SELECTED = new Color3(0.12, 0.05, 0.015);
+
+/** Exact UI axis colors (W = warm brick, H = forest sage, D = blueprint cobalt) */
+const AXIS_COLOR_X_HEX = '#A63D2F';
+const AXIS_COLOR_Y_HEX = '#2F6F4E';
+const AXIS_COLOR_Z_HEX = '#2B5B84';
+const ACTIVE_PLANE_ACCENT_HEX = '#C85A28';
+
+type PartVisualState = 'default' | 'hovered' | 'selected';
 
 const PRESET_BASE_HEX: Record<TextureId, string> = TEXTURE_PRESETS.reduce(
   (acc, item) => {
@@ -69,12 +80,21 @@ const PRESET_BASE_HEX: Record<TextureId, string> = TEXTURE_PRESETS.reduce(
   {} as Record<TextureId, string>
 );
 
+interface WorkbenchLayoutMetrics {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  cornerR: number;
+  perim2D: Array<{ x: number; z: number }>;
+}
+
 interface ManagedPartEntry {
   mesh: Mesh;
   part: WoodPart;
   geometrySig: string;
   texture: TextureId;
-  selected: boolean;
+  visualState: PartVisualState;
 }
 
 interface ManagedGhostEntry {
@@ -85,6 +105,7 @@ interface ManagedGhostEntry {
 export interface SceneControllerOptions {
   canvas: HTMLCanvasElement;
   onSelectPart: (id: string | null, additive: boolean) => void;
+  onHoverPart?: (id: string | null) => void;
 }
 
 export class SceneController {
@@ -96,6 +117,7 @@ export class SceneController {
   private keyLight: DirectionalLight | null = null;
   private shadowGenerator: ShadowGenerator | null = null;
   private onSelectPartCallback: (id: string | null, additive: boolean) => void;
+  private onHoverPartCallback?: (id: string | null) => void;
 
   private readonly partEntries = new Map<string, ManagedPartEntry>();
   private readonly ghostEntries = new Map<string, ManagedGhostEntry>();
@@ -103,8 +125,18 @@ export class SceneController {
   private ghostMaterial: StandardMaterial | null = null;
 
   private helperMeshes: Mesh[] = [];
+  private triadMeshes: Mesh[] = [];
+  private planeFrameMeshes: Mesh[] = [];
   private activePlane: PlaneId = 'front';
+  private explodeFactor = 0;
+  private hoveredPartId: string | null = null;
+  private lastEmittedHoverId: string | null = null;
+
   private workbenchBoundsKey = '';
+  private triadAnchorKey = '';
+  private planeFrameKey = '';
+  private lastWorkbenchMetrics: WorkbenchLayoutMetrics | null = null;
+  private assemblyFrontLeft = { x: 0, z: 0 };
   private hasAutoFramedInitialParts = false;
   private disposed = false;
 
@@ -112,9 +144,18 @@ export class SceneController {
   private pointerDownY = 0;
   private pointerDownButton = -1;
 
+  private readonly handleCanvasPointerLeave = (): void => {
+    this.pointerDownButton = -1;
+    if (this.lastEmittedHoverId !== null) {
+      this.lastEmittedHoverId = null;
+      this.onHoverPartCallback?.(null);
+    }
+  };
+
   constructor(options: SceneControllerOptions) {
     this.canvas = options.canvas;
     this.onSelectPartCallback = options.onSelectPart;
+    this.onHoverPartCallback = options.onHoverPart;
 
     const { engine, isNull } = SceneController.createEngineWithFallback(
       this.canvas
@@ -158,6 +199,13 @@ export class SceneController {
       } catch {
         // Ignore if DOM element lacks pointer event implementation in tests
       }
+    }
+
+    if (typeof this.canvas?.addEventListener === 'function') {
+      this.canvas.addEventListener(
+        'pointerleave',
+        this.handleCanvasPointerLeave
+      );
     }
 
     this.setupStudioLighting();
@@ -288,6 +336,8 @@ export class SceneController {
     const maxZ = Math.ceil(rawMaxZ / 100) * 100;
     const boundsKey = `${minX}|${maxX}|${minZ}|${maxZ}`;
     if (boundsKey === this.workbenchBoundsKey && this.helperMeshes.length > 0) {
+      this.rebuildAxisCornerTriad();
+      this.rebuildActivePlaneFramingEdge();
       return;
     }
     this.workbenchBoundsKey = boundsKey;
@@ -338,6 +388,15 @@ export class SceneController {
         });
       }
     }
+
+    this.lastWorkbenchMetrics = {
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      cornerR,
+      perim2D,
+    };
 
     // 1. Pale-stone rounded studio workbench mat (#CFD8E0 under studio key + hemi light)
     const floor = new Mesh('helper-workbench-floor', this.scene);
@@ -465,15 +524,335 @@ export class SceneController {
         this.helperMeshes.push(this.markHelperMesh(frontEdge, 'front-edge'));
       }
     }
+
+    // 4. Delicate 65mm W/H/D 3D axis corner triad & active 2D plane framing edge
+    this.rebuildAxisCornerTriad();
+    this.rebuildActivePlaneFramingEdge();
+  }
+
+  private buildAxisArrowMesh(
+    name: string,
+    role: string,
+    origin: Vector3,
+    axis: 'x' | 'y' | 'z',
+    colorHex: string
+  ): Mesh {
+    const AXIS_LEN = 65;
+    const CONE_LEN = 11;
+    const STEM_LEN = AXIS_LEN - CONE_LEN;
+
+    const stem = MeshBuilder.CreateCylinder(
+      `${name}-stem`,
+      {
+        height: STEM_LEN,
+        diameter: 2.0,
+        tessellation: 10,
+      },
+      this.scene
+    );
+    const cone = MeshBuilder.CreateCylinder(
+      `${name}-cone`,
+      {
+        height: CONE_LEN,
+        diameterTop: 0,
+        diameterBottom: 5.8,
+        tessellation: 12,
+      },
+      this.scene
+    );
+
+    if (axis === 'x') {
+      stem.rotation.z = -Math.PI / 2;
+      stem.position.set(origin.x + STEM_LEN * 0.5, origin.y, origin.z);
+      cone.rotation.z = -Math.PI / 2;
+      cone.position.set(
+        origin.x + STEM_LEN + CONE_LEN * 0.5,
+        origin.y,
+        origin.z
+      );
+    } else if (axis === 'y') {
+      stem.position.set(origin.x, origin.y + STEM_LEN * 0.5, origin.z);
+      cone.position.set(
+        origin.x,
+        origin.y + STEM_LEN + CONE_LEN * 0.5,
+        origin.z
+      );
+    } else {
+      stem.rotation.x = Math.PI / 2;
+      stem.position.set(origin.x, origin.y, origin.z + STEM_LEN * 0.5);
+      cone.rotation.x = Math.PI / 2;
+      cone.position.set(
+        origin.x,
+        origin.y,
+        origin.z + STEM_LEN + CONE_LEN * 0.5
+      );
+    }
+
+    const merged = Mesh.MergeMeshes([stem, cone], true, true) ?? stem;
+    merged.name = name;
+    merged.refreshBoundingInfo();
+
+    const mat = new StandardMaterial(`${name}-mat`, this.scene);
+    const col = Color3.FromHexString(colorHex);
+    mat.disableLighting = true;
+    mat.emissiveColor = col;
+    mat.diffuseColor = col;
+    mat.specularColor = Color3.Black();
+    merged.material = mat;
+
+    return this.markHelperMesh(merged, role);
+  }
+
+  /**
+   * Draws a delicate 65mm 3D axis corner triad (+X=#A63D2F, +Y=#2F6F4E, +Z=#2B5B84)
+   * at the front-left corner of the workbench mat just outside the assembly's front-left footprint.
+   */
+  private rebuildAxisCornerTriad(): void {
+    const metrics = this.lastWorkbenchMetrics;
+    if (!metrics) return;
+
+    const { minX, maxX, minZ, maxZ, cornerR } = metrics;
+    let ox = Math.min(maxX - 90, Math.max(minX + 20, this.assemblyFrontLeft.x - 82));
+    let oz = Math.min(maxZ - 90, Math.max(minZ + 20, this.assemblyFrontLeft.z - 82));
+
+    // Keep triad comfortably inside the front-left rounded corner of the workbench mat
+    const cornerCx = minX + cornerR;
+    const cornerCz = minZ + cornerR;
+    if (ox < cornerCx && oz < cornerCz && cornerR > 24) {
+      const dx = ox - cornerCx;
+      const dz = oz - cornerCz;
+      const dist = Math.hypot(dx, dz);
+      const maxDist = cornerR - 20;
+      if (dist > maxDist && dist > 1e-3) {
+        const scale = maxDist / dist;
+        ox = cornerCx + dx * scale;
+        oz = cornerCz + dz * scale;
+      }
+    }
+
+    const anchorKey = `${ox.toFixed(1)}|${oz.toFixed(1)}`;
+    if (anchorKey === this.triadAnchorKey && this.triadMeshes.length > 0) {
+      return;
+    }
+    this.triadAnchorKey = anchorKey;
+
+    for (const m of this.triadMeshes) {
+      m.dispose(false, true);
+    }
+    this.triadMeshes = [];
+
+    const origin = new Vector3(ox, 0.8, oz);
+
+    const originBead = MeshBuilder.CreateSphere(
+      'helper-triad-origin',
+      { diameter: 4.0, segments: 8 },
+      this.scene
+    );
+    originBead.position.copyFrom(origin);
+    const originMat = new StandardMaterial('helper-triad-origin-mat', this.scene);
+    const originCol = Color3.FromHexString('#3A342E');
+    originMat.disableLighting = true;
+    originMat.emissiveColor = originCol;
+    originMat.diffuseColor = originCol;
+    originMat.specularColor = Color3.Black();
+    originBead.material = originMat;
+    this.triadMeshes.push(this.markHelperMesh(originBead, 'triad-origin'));
+
+    this.triadMeshes.push(
+      this.buildAxisArrowMesh(
+        'helper-triad-x',
+        'triad-x',
+        origin,
+        'x',
+        AXIS_COLOR_X_HEX
+      ),
+      this.buildAxisArrowMesh(
+        'helper-triad-y',
+        'triad-y',
+        origin,
+        'y',
+        AXIS_COLOR_Y_HEX
+      ),
+      this.buildAxisArrowMesh(
+        'helper-triad-z',
+        'triad-z',
+        origin,
+        'z',
+        AXIS_COLOR_Z_HEX
+      )
+    );
+  }
+
+  /**
+   * Renders a subtle, thin translucent framing edge on the workbench mat showing
+   * which side `activePlane` (`front`, `side`, `top`) is currently viewing from.
+   */
+  private rebuildActivePlaneFramingEdge(): void {
+    const metrics = this.lastWorkbenchMetrics;
+    if (!metrics) return;
+
+    const { minX, maxX, minZ, maxZ, cornerR, perim2D } = metrics;
+    const nextKey = `${minX}|${maxX}|${minZ}|${maxZ}|${this.activePlane}`;
+    if (nextKey === this.planeFrameKey && this.planeFrameMeshes.length > 0) {
+      return;
+    }
+    this.planeFrameKey = nextKey;
+
+    for (const m of this.planeFrameMeshes) {
+      m.dispose(false, true);
+    }
+    this.planeFrameMeshes = [];
+
+    const accent = Color3.FromHexString(ACTIVE_PLANE_ACCENT_HEX);
+    const ribbonY = 0.05;
+    const lineY = 0.09;
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+
+    const ribbon = new Mesh(
+      `helper-active-plane-ribbon-${this.activePlane}`,
+      this.scene
+    );
+    const rPos: number[] = [];
+    const rNorm: number[] = [];
+    const rInd: number[] = [];
+    let linePoints: Vector3[] = [];
+
+    if (this.activePlane === 'front') {
+      const x0 = minX + cornerR;
+      const x1 = maxX - cornerR;
+      const z0 = minZ + 1.2;
+      const z1 = minZ + 7.6;
+      rPos.push(
+        x0, ribbonY, z0,
+        x1, ribbonY, z0,
+        x1, ribbonY, z1,
+        x0, ribbonY, z1,
+        cx - 6.5, ribbonY, z1,
+        cx + 6.5, ribbonY, z1,
+        cx, ribbonY, z1 + 6.0
+      );
+      for (let i = 0; i < 7; i++) rNorm.push(0, 1, 0);
+      rInd.push(0, 2, 1, 0, 3, 2, 4, 6, 5);
+      linePoints = [new Vector3(x0, lineY, z0), new Vector3(x1, lineY, z0)];
+    } else if (this.activePlane === 'side') {
+      const z0 = minZ + cornerR;
+      const z1 = maxZ - cornerR;
+      const x1 = maxX - 1.2;
+      const x0 = maxX - 7.6;
+      rPos.push(
+        x0, ribbonY, z0,
+        x1, ribbonY, z0,
+        x1, ribbonY, z1,
+        x0, ribbonY, z1,
+        x0, ribbonY, cz - 6.5,
+        x0, ribbonY, cz + 6.5,
+        x0 - 6.0, ribbonY, cz
+      );
+      for (let i = 0; i < 7; i++) rNorm.push(0, 1, 0);
+      rInd.push(0, 2, 1, 0, 3, 2, 4, 5, 6);
+      linePoints = [new Vector3(x1, lineY, z0), new Vector3(x1, lineY, z1)];
+    } else {
+      // 'top': thin translucent inner perimeter framing ring around the workbench mat
+      const n = perim2D.length;
+      for (let i = 0; i < n; i++) {
+        const p = perim2D[i];
+        const vx = cx - p.x;
+        const vz = cz - p.z;
+        const len = Math.hypot(vx, vz) || 1;
+        const ux = vx / len;
+        const uz = vz / len;
+        const ox = p.x + ux * 1.2;
+        const oz = p.z + uz * 1.2;
+        const ix = p.x + ux * 6.0;
+        const iz = p.z + uz * 6.0;
+        rPos.push(ox, ribbonY, oz, ix, ribbonY, iz);
+        rNorm.push(0, 1, 0, 0, 1, 0);
+        linePoints.push(new Vector3(ox, lineY, oz));
+      }
+      if (linePoints.length > 0) {
+        linePoints.push(linePoints[0].clone());
+      }
+      for (let i = 0; i < n; i++) {
+        const next = (i + 1) % n;
+        const o0 = i * 2;
+        const i0 = i * 2 + 1;
+        const o1 = next * 2;
+        const i1 = next * 2 + 1;
+        rInd.push(o0, i0, o1, i0, i1, o1);
+      }
+    }
+
+    const vd = new VertexData();
+    vd.positions = rPos;
+    vd.normals = rNorm;
+    vd.indices = rInd;
+    vd.applyToMesh(ribbon, false);
+
+    const ribbonMat = new StandardMaterial(
+      `helper-active-plane-mat-${this.activePlane}`,
+      this.scene
+    );
+    ribbonMat.disableLighting = true;
+    ribbonMat.emissiveColor = accent;
+    ribbonMat.diffuseColor = accent;
+    ribbonMat.specularColor = Color3.Black();
+    ribbonMat.alpha = this.activePlane === 'top' ? 0.2 : 0.3;
+    ribbonMat.backFaceCulling = false;
+    ribbon.material = ribbonMat;
+    this.planeFrameMeshes.push(
+      this.markHelperMesh(ribbon, `active-plane-frame-${this.activePlane}`)
+    );
+
+    if (linePoints.length >= 2) {
+      const edgeLine = MeshBuilder.CreateLines(
+        `helper-active-plane-edge-${this.activePlane}`,
+        { points: linePoints },
+        this.scene
+      );
+      edgeLine.color = accent;
+      edgeLine.alpha = this.activePlane === 'top' ? 0.55 : 0.74;
+      this.planeFrameMeshes.push(
+        this.markHelperMesh(edgeLine, `active-plane-edge-${this.activePlane}`)
+      );
+    }
+  }
+
+  private pickPartIdAtScreen(x: number, y: number): string | null {
+    const pick = this.scene.pick(x, y, (mesh) =>
+      Boolean(
+        mesh.isPickable &&
+          mesh.isEnabled() &&
+          mesh.isVisible &&
+          mesh.metadata?.kind === 'part'
+      )
+    );
+    if (pick?.hit && pick.pickedMesh?.metadata?.partId) {
+      return String(pick.pickedMesh.metadata.partId);
+    }
+    return null;
   }
 
   private setupPicking(): void {
     this.scene.onPointerObservable.add((pointerInfo) => {
-      const evt = pointerInfo.event as PointerEvent | MouseEvent;
+      const evt = pointerInfo.event as PointerEvent | MouseEvent | undefined;
       if (pointerInfo.type === PointerEventTypes.POINTERDOWN) {
         this.pointerDownX = this.scene.pointerX;
         this.pointerDownY = this.scene.pointerY;
-        this.pointerDownButton = typeof evt.button === 'number' ? evt.button : 0;
+        this.pointerDownButton =
+          typeof evt?.button === 'number' ? evt.button : 0;
+      } else if (pointerInfo.type === PointerEventTypes.POINTERMOVE) {
+        const buttons = typeof evt?.buttons === 'number' ? evt.buttons : 0;
+        if (buttons === 0 && this.pointerDownButton === -1) {
+          const pickedId = this.pickPartIdAtScreen(
+            this.scene.pointerX,
+            this.scene.pointerY
+          );
+          if (pickedId !== this.lastEmittedHoverId) {
+            this.lastEmittedHoverId = pickedId;
+            this.onHoverPartCallback?.(pickedId);
+          }
+        }
       } else if (pointerInfo.type === PointerEventTypes.POINTERUP) {
         if (this.pointerDownButton !== 0) {
           this.pointerDownButton = -1;
@@ -489,23 +868,12 @@ export class SceneController {
           return;
         }
 
-        const pick = this.scene.pick(
+        const pickedId = this.pickPartIdAtScreen(
           this.scene.pointerX,
-          this.scene.pointerY,
-          (mesh) =>
-            Boolean(
-              mesh.isPickable &&
-                mesh.isEnabled() &&
-                mesh.isVisible &&
-                mesh.metadata?.kind === 'part'
-            )
+          this.scene.pointerY
         );
-
-        if (pick?.hit && pick.pickedMesh?.metadata?.partId) {
-          this.onSelectPartCallback(
-            String(pick.pickedMesh.metadata.partId),
-            Boolean(evt.shiftKey)
-          );
+        if (pickedId) {
+          this.onSelectPartCallback(pickedId, Boolean(evt?.shiftKey));
         } else {
           this.onSelectPartCallback(null, false);
         }
@@ -513,11 +881,20 @@ export class SceneController {
     });
   }
 
+  private resolvePartVisualState(
+    partId: string,
+    isSelected: boolean
+  ): PartVisualState {
+    if (isSelected) return 'selected';
+    if (this.hoveredPartId === partId) return 'hovered';
+    return 'default';
+  }
+
   private getPartMaterial(
     textureId: TextureId,
-    selected: boolean
+    visualState: PartVisualState
   ): StandardMaterial {
-    const key = `${textureId}|${selected ? 'sel' : 'base'}`;
+    const key = `${textureId}|${visualState}`;
     const cached = this.materialCache.get(key);
     if (cached) {
       return cached;
@@ -537,7 +914,12 @@ export class SceneController {
     // Crisp matte-satin craft maquette sheen
     mat.specularColor = new Color3(0.09, 0.085, 0.075);
     mat.specularPower = 64;
-    mat.emissiveColor = selected ? EMISSIVE_SELECTED.clone() : Color3.Black();
+    mat.emissiveColor =
+      visualState === 'selected'
+        ? EMISSIVE_SELECTED.clone()
+        : visualState === 'hovered'
+          ? EMISSIVE_HOVERED.clone()
+          : Color3.Black();
     mat.backFaceCulling = true;
 
     this.materialCache.set(key, mat);
@@ -571,14 +953,20 @@ export class SceneController {
   private applyCartoonOutline(
     mesh: Mesh,
     part: WoodPart,
-    selected: boolean
+    visualState: PartVisualState
   ): void {
     const epsilon = this.getOutlineEpsilon(part);
     mesh.enableEdgesRendering(epsilon);
-    mesh.edgesWidth = selected ? 8.2 : 5.4;
-    mesh.edgesColor = selected
-      ? INK_OUTLINE_SELECTED.clone()
-      : INK_OUTLINE_DEFAULT.clone();
+    if (visualState === 'selected') {
+      mesh.edgesWidth = 8.2;
+      mesh.edgesColor = INK_OUTLINE_SELECTED.clone();
+    } else if (visualState === 'hovered') {
+      mesh.edgesWidth = 6.8;
+      mesh.edgesColor = INK_OUTLINE_HOVERED.clone();
+    } else {
+      mesh.edgesWidth = 5.4;
+      mesh.edgesColor = INK_OUTLINE_DEFAULT.clone();
+    }
   }
 
   public setOnSelectPart(
@@ -587,8 +975,106 @@ export class SceneController {
     this.onSelectPartCallback = cb;
   }
 
+  public setOnHoverPart(cb?: (id: string | null) => void): void {
+    this.onHoverPartCallback = cb;
+  }
+
+  public setHoveredPartId(id: string | null): void {
+    if (this.disposed) return;
+    const nextId = id ?? null;
+    if (this.hoveredPartId === nextId) return;
+    const prevId = this.hoveredPartId;
+    this.hoveredPartId = nextId;
+
+    for (const targetId of [prevId, nextId]) {
+      if (!targetId) continue;
+      const entry = this.partEntries.get(targetId);
+      if (!entry) continue;
+      const isSelected = entry.visualState === 'selected';
+      const nextState = this.resolvePartVisualState(targetId, isSelected);
+      if (entry.visualState !== nextState) {
+        entry.visualState = nextState;
+        entry.mesh.material = this.getPartMaterial(entry.texture, nextState);
+        this.applyCartoonOutline(entry.mesh, entry.part, nextState);
+      }
+    }
+  }
+
+  public getHoveredPartId(): string | null {
+    return this.hoveredPartId;
+  }
+
+  public setExplodeFactor(factor: number): void {
+    if (this.disposed) return;
+    const clamped = Math.max(
+      0,
+      Math.min(1, Number.isFinite(factor) ? factor : 0)
+    );
+    if (this.explodeFactor === clamped) return;
+    this.explodeFactor = clamped;
+    this.applyExplodeOffsets();
+    this.updateShadowLightFraming();
+  }
+
+  public getExplodeFactor(): number {
+    return this.explodeFactor;
+  }
+
+  private applyExplodeOffsets(): void {
+    if (this.explodeFactor <= 0 || this.partEntries.size < 2) {
+      for (const { mesh } of this.partEntries.values()) {
+        mesh.position.set(0, 0, 0);
+        mesh.computeWorldMatrix(true);
+      }
+      return;
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+
+    for (const { part } of this.partEntries.values()) {
+      minX = Math.min(minX, part.x);
+      minY = Math.min(minY, part.y);
+      minZ = Math.min(minZ, part.z);
+      maxX = Math.max(maxX, part.x + part.width);
+      maxY = Math.max(maxY, part.y + part.height);
+      maxZ = Math.max(maxZ, part.z + part.depth);
+    }
+
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const f = this.explodeFactor * 0.85;
+
+    for (const { mesh, part } of this.partEntries.values()) {
+      const px = part.x + part.width * 0.5;
+      const py = part.y + part.height * 0.5;
+      const pz = part.z + part.depth * 0.5;
+      const dx = px - cx;
+      const dy = py - cy;
+      const dz = pz - cz;
+
+      mesh.position.set(
+        dx * f,
+        Math.max(-part.y * 0.25, dy * f + f * 18),
+        dz * f
+      );
+      mesh.computeWorldMatrix(true);
+    }
+  }
+
   public setActivePlane(plane: PlaneId): void {
+    if (this.activePlane === plane && this.planeFrameMeshes.length > 0) {
+      return;
+    }
     this.activePlane = plane;
+    if (!this.disposed) {
+      this.rebuildActivePlaneFramingEdge();
+    }
   }
 
   public getActivePlane(): PlaneId {
@@ -644,6 +1130,7 @@ export class SceneController {
 
     for (const part of visibleParts) {
       const isSelected = selectedSet.has(part.id);
+      const visualState = this.resolvePartVisualState(part.id, isSelected);
       const geomSig = getPartGeometrySignature(part);
       const existing = this.partEntries.get(part.id);
 
@@ -665,8 +1152,8 @@ export class SceneController {
           partId: part.id,
           partName: part.name,
         };
-        mesh.material = this.getPartMaterial(part.texture, isSelected);
-        this.applyCartoonOutline(mesh, part, isSelected);
+        mesh.material = this.getPartMaterial(part.texture, visualState);
+        this.applyCartoonOutline(mesh, part, visualState);
         if (this.shadowGenerator) {
           this.shadowGenerator.addShadowCaster(mesh, false);
         }
@@ -676,7 +1163,7 @@ export class SceneController {
           part,
           geometrySig: geomSig,
           texture: part.texture,
-          selected: isSelected,
+          visualState,
         });
       } else {
         existing.part = part;
@@ -692,21 +1179,30 @@ export class SceneController {
           vd.applyToMesh(existing.mesh, false);
           existing.mesh.refreshBoundingInfo();
           existing.geometrySig = geomSig;
-          this.applyCartoonOutline(existing.mesh, part, isSelected);
-        } else if (existing.selected !== isSelected) {
-          this.applyCartoonOutline(existing.mesh, part, isSelected);
+          this.applyCartoonOutline(existing.mesh, part, visualState);
+        } else if (existing.visualState !== visualState) {
+          this.applyCartoonOutline(existing.mesh, part, visualState);
         }
 
         if (
           existing.texture !== part.texture ||
-          existing.selected !== isSelected
+          existing.visualState !== visualState
         ) {
-          existing.mesh.material = this.getPartMaterial(part.texture, isSelected);
+          existing.mesh.material = this.getPartMaterial(
+            part.texture,
+            visualState
+          );
           existing.texture = part.texture;
         }
-        existing.selected = isSelected;
+        existing.visualState = visualState;
       }
     }
+
+    this.assemblyFrontLeft = {
+      x: visibleParts.length > 0 ? minPartX : 0,
+      z: visibleParts.length > 0 ? minPartZ : 0,
+    };
+    this.applyExplodeOffsets();
 
     // Keep the pale-stone workbench mat cleanly framing the assembly with generous margin
     const padX = Math.max(180, (maxPartX - minPartX) * 0.35);
@@ -877,16 +1373,16 @@ export class SceneController {
   }
 
   private createBakedExportClones(): Mesh[] {
-    const sourceMeshes = this.getExportablePartMeshes();
     const clones: Mesh[] = [];
-    for (const src of sourceMeshes) {
-      src.computeWorldMatrix(true);
-      const clone = src.clone(`export-${src.name}`, null);
-      if (clone) {
-        clone.disableEdgesRendering();
-        clone.computeWorldMatrix(true);
-        clone.bakeCurrentTransformIntoVertices();
-        clones.push(clone);
+    for (const entry of this.partEntries.values()) {
+      if (entry.mesh && !entry.mesh.isDisposed()) {
+        const exportMesh = createWoodPartMesh(
+          this.scene,
+          entry.part,
+          `export-${entry.mesh.name}`
+        );
+        exportMesh.computeWorldMatrix(true);
+        clones.push(exportMesh);
       }
     }
     return clones;

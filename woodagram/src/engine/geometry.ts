@@ -305,11 +305,20 @@ export function getPartSvgPath2D(
   return subpaths.join(' ');
 }
 
+export type PresetShapeKind =
+  | 'box'
+  | 'wedge'
+  | 'gable'
+  | 'trapezoid'
+  | 'arch'
+  | 'cylinder'
+  | 'polygon';
+
 /**
  * Creates a `WoodPart` from a preset shape kind and 2D bounds in `plane`.
  */
 export function createPresetShapePart(params: {
-  shapeKind: 'box' | 'wedge' | 'trapezoid' | 'cylinder' | 'polygon';
+  shapeKind: PresetShapeKind;
   plane: PlaneId;
   u: number;
   v: number;
@@ -322,10 +331,12 @@ export function createPresetShapePart(params: {
   points?: Point2D[];
   holes?: Point2D[][];
 }): WoodPart {
-  const defaultNames: Record<typeof params.shapeKind, string> = {
+  const defaultNames: Record<PresetShapeKind, string> = {
     box: 'Board',
     wedge: 'Wedge',
+    gable: 'Gable Board',
     trapezoid: 'Tapered Board',
+    arch: 'Arched Board',
     cylinder: 'Dowel',
     polygon: 'Custom Cut',
   };
@@ -376,6 +387,20 @@ export function createPresetShapePart(params: {
         ],
         holes: undefined,
       };
+    case 'gable':
+      return {
+        ...positioned,
+        shape: 'polygon',
+        extrudePlane: params.plane,
+        points: [
+          { u: 0, v: 0 },
+          { u: 1, v: 0 },
+          { u: 1, v: 0.62 },
+          { u: 0.5, v: 1 },
+          { u: 0, v: 0.62 },
+        ],
+        holes: undefined,
+      };
     case 'trapezoid':
       return {
         ...positioned,
@@ -389,6 +414,38 @@ export function createPresetShapePart(params: {
         ],
         holes: undefined,
       };
+    case 'arch': {
+      const domeSegments = 18;
+      const shoulderV = 0.58;
+      const domeRise = 1 - shoulderV;
+      const archPoints: Point2D[] = [
+        { u: 0, v: 0 },
+        { u: 1, v: 0 },
+      ];
+      for (let i = 0; i <= domeSegments; i++) {
+        if (i === 0) {
+          archPoints.push({ u: 1, v: shoulderV });
+        } else if (i === domeSegments) {
+          archPoints.push({ u: 0, v: shoulderV });
+        } else {
+          const theta = (Math.PI * i) / domeSegments;
+          archPoints.push({
+            u: Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(theta))),
+            v: Math.max(
+              shoulderV,
+              Math.min(1, shoulderV + domeRise * Math.sin(theta))
+            ),
+          });
+        }
+      }
+      return {
+        ...positioned,
+        shape: 'polygon',
+        extrudePlane: params.plane,
+        points: archPoints,
+        holes: undefined,
+      };
+    }
     case 'cylinder':
       return {
         ...positioned,

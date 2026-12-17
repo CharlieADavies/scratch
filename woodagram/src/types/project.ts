@@ -1,5 +1,7 @@
 export type PlaneId = 'front' | 'side' | 'top';
 
+export type ViewLayout = 'single' | 'quad';
+
 export type TextureId =
   | 'light-wood'
   | 'medium-wood'
@@ -14,12 +16,19 @@ export type EditorTool =
   | 'select'
   | 'draw-box'
   | 'draw-wedge'
+  | 'draw-gable'
   | 'draw-trapezoid'
+  | 'draw-arch'
   | 'draw-cylinder'
   | 'draw-polygon'
   | 'split-saw'
+  | 'split-planks'
+  | 'bevel-corner'
   | 'cut-rect'
-  | 'cut-hole';
+  | 'cut-hole'
+  | 'cut-slot'
+  | 'fillet-corner'
+  | 'measure';
 
 export type DisplayUnit = 'mm' | 'cm' | 'in';
 
@@ -179,6 +188,9 @@ export interface PlaneMeta {
   uShort: string;
   vShort: string;
   wShort: string;
+  wNearLabel: string;
+  wMidLabel: string;
+  wFarLabel: string;
   uDimKey: 'width' | 'depth';
   vDimKey: 'height' | 'depth';
   wDimKey: 'depth' | 'width' | 'height';
@@ -204,6 +216,9 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uShort: 'Width',
     vShort: 'Height',
     wShort: 'Depth',
+    wNearLabel: 'Front',
+    wMidLabel: 'Middle',
+    wFarLabel: 'Back',
     uDimKey: 'width',
     vDimKey: 'height',
     wDimKey: 'depth',
@@ -227,6 +242,9 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uShort: 'Depth',
     vShort: 'Height',
     wShort: 'Width',
+    wNearLabel: 'Left',
+    wMidLabel: 'Center',
+    wFarLabel: 'Right',
     uDimKey: 'depth',
     vDimKey: 'height',
     wDimKey: 'width',
@@ -250,6 +268,9 @@ export const PLANE_META: Record<PlaneId, PlaneMeta> = {
     uShort: 'Width',
     vShort: 'Depth',
     wShort: 'Height',
+    wNearLabel: 'Floor',
+    wMidLabel: 'Middle',
+    wFarLabel: 'Top',
     uDimKey: 'width',
     vDimKey: 'depth',
     wDimKey: 'height',

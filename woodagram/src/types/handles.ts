@@ -23,11 +23,14 @@ export interface Preview3DProps {
   parts: WoodPart[];
   ghostParts?: WoodPart[];
   selectedIds: string[];
+  hoveredPartId?: string | null;
   activePlane: PlaneId;
   expanded: boolean;
+  inQuadPane?: boolean;
   fitKey?: string;
   onToggleExpand: () => void;
   onSelectPart: (id: string | null, additive: boolean) => void;
+  onHoverPart?: (id: string | null) => void;
 }
 
 export interface PartReplacementBatchItem {
@@ -45,9 +48,19 @@ export interface Canvas2DProps {
   defaultThicknessMm: number;
   defaultTexture: TextureId;
   selectedIds: string[];
+  hoveredPartId?: string | null;
   sawKerfMm?: number;
+  drillDiameterMm?: number;
+  cornerRadiusMm?: number;
+  plankCount?: number;
+  xrayMode?: boolean;
+  showOverallDims?: boolean;
+  isQuadPane?: boolean;
+  isActivePane?: boolean;
   fitKey?: string;
+  onActivatePane?: () => void;
   onSelectIds: (ids: string[]) => void;
+  onHoverPart?: (id: string | null) => void;
   onAddPart: (part: WoodPart) => void;
   onUpdateParts: (updated: WoodPart[], commitHistory?: boolean) => void;
   onReplacePartWithParts: (
@@ -60,6 +73,8 @@ export interface Canvas2DProps {
     actionLabel?: string
   ) => void;
   onToolChange?: (tool: EditorTool) => void;
+  onToggleXray?: () => void;
+  onToggleOverallDims?: () => void;
 }
 
 export interface ExportModalProps {

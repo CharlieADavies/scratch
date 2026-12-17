@@ -31,15 +31,117 @@ const SNAP_OPTIONS: Array<{ label: string; value: number }> = [
 const THICKNESS_PRESETS_MM = [12, 15, 18, 25];
 const KERF_PRESETS_MM = [0, 3];
 
+function PlaneIsoIcon({
+  face,
+  isActive,
+}: {
+  face: PlaneId;
+  isActive: boolean;
+}) {
+  const fillAccent = isActive ? '#C85A28' : 'rgba(200, 90, 40, 0.36)';
+  const outlineFaint = isActive ? 'rgba(34, 31, 27, 0.42)' : 'rgba(94, 88, 79, 0.48)';
+  const outlineActive = isActive ? '#9E3E14' : 'rgba(166, 68, 26, 0.78)';
+
+  return (
+    <svg
+      className="plane-iso-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Top diamond face */}
+      <path
+        d="M7 1.3L12.4 4.2L7 7.1L1.6 4.2Z"
+        fill={face === 'top' ? fillAccent : 'none'}
+        stroke={face === 'top' ? outlineActive : outlineFaint}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+      {/* Front-left face */}
+      <path
+        d="M1.6 4.2L7 7.1V12.7L1.6 9.8Z"
+        fill={face === 'front' ? fillAccent : 'none'}
+        stroke={face === 'front' ? outlineActive : outlineFaint}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+      {/* Front-right (Side) face */}
+      <path
+        d="M7 7.1L12.4 4.2V9.8L7 12.7Z"
+        fill={face === 'side' ? fillAccent : 'none'}
+        stroke={face === 'side' ? outlineActive : outlineFaint}
+        strokeWidth="1.05"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function QuadGridIcon({ isActive }: { isActive: boolean }) {
+  return (
+    <svg
+      className="plane-iso-icon"
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="1.6"
+        y="1.6"
+        width="4.6"
+        height="4.6"
+        rx="1"
+        fill={isActive ? 'rgba(200, 90, 40, 0.22)' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.15"
+      />
+      <rect
+        x="7.8"
+        y="1.6"
+        width="4.6"
+        height="4.6"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.15"
+      />
+      <rect
+        x="1.6"
+        y="7.8"
+        width="4.6"
+        height="4.6"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.15"
+      />
+      <rect
+        x="7.8"
+        y="7.8"
+        width="4.6"
+        height="4.6"
+        rx="1"
+        fill={isActive ? '#C85A28' : 'rgba(200, 90, 40, 0.28)'}
+        stroke={isActive ? '#9E3E14' : 'currentColor'}
+        strokeWidth="1.15"
+      />
+    </svg>
+  );
+}
+
 export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
   const {
     project,
     activePlane,
+    viewLayout,
     sawKerfMm,
     canUndo,
     canRedo,
     setTitle,
     setActivePlane,
+    setViewLayout,
     setUnit,
     setSnapMm,
     setDefaultThicknessMm,
@@ -106,6 +208,8 @@ export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
 
   const snapSummary =
     project.snapMm === 0 ? 'Off' : `${project.snapMm}mm`;
+
+  const isQuad = viewLayout === 'quad';
 
   return (
     <header className="top-toolbar" role="banner">
@@ -199,27 +303,54 @@ export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
         </div>
       </div>
 
-      {/* Center: 3 View Plane Segmented Pill */}
-      <nav className="tb-center" aria-label="2D View Plane">
+      {/* Center: Front | Side | Top | Split Segmented Pill */}
+      <nav className="tb-center" aria-label="2D View Plane and Workbench Layout">
         <div className="plane-segmented-pill" role="tablist">
           {PLANE_TABS.map((tab) => {
-            const isActive = activePlane === tab.id;
+            const isSingleActive = !isQuad && activePlane === tab.id;
+            const isQuadFocused = isQuad && activePlane === tab.id;
             return (
               <button
                 key={tab.id}
                 id={`plane-tab-${tab.id}`}
                 type="button"
                 role="tab"
-                aria-selected={isActive}
-                className={`plane-pill-tab ${isActive ? 'is-active' : ''}`}
-                onClick={() => setActivePlane(tab.id)}
+                aria-selected={isSingleActive}
+                className={`plane-pill-tab ${
+                  isSingleActive ? 'is-active' : ''
+                } ${isQuadFocused ? 'is-quad-focus' : ''}`}
+                onClick={() => {
+                  setActivePlane(tab.id);
+                  if (isQuad) {
+                    setViewLayout('single');
+                  }
+                }}
                 title={`Switch to ${tab.label} view (${tab.axes}) — Shortcut: ${tab.shortcut}`}
               >
+                <PlaneIsoIcon
+                  face={tab.id}
+                  isActive={isSingleActive || isQuadFocused}
+                />
                 <span className="plane-pill-name">{tab.label}</span>
                 <span className="plane-pill-axes">{tab.axes}</span>
               </button>
             );
           })}
+
+          <span className="plane-pill-sep" aria-hidden="true" />
+
+          <button
+            id="plane-tab-split"
+            type="button"
+            role="tab"
+            aria-selected={isQuad}
+            className={`plane-pill-tab ${isQuad ? 'is-active' : ''}`}
+            onClick={() => setViewLayout(isQuad ? 'single' : 'quad')}
+            title="4-View Orthographic + 3D Split Workbench (4)"
+          >
+            <QuadGridIcon isActive={isQuad} />
+            <span className="plane-pill-name">Split</span>
+          </button>
         </div>
       </nav>
 
@@ -360,6 +491,10 @@ export function TopToolbar({ store, onOpenExport }: TopToolbarProps) {
                   ))}
                 </div>
               </div>
+
+              <p className="settings-math-tip">
+                Inputs accept math &amp; fractions (e.g. 400-36, 3/4 in)
+              </p>
             </div>
           )}
         </div>
