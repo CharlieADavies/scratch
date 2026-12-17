@@ -530,9 +530,60 @@ export function mirrorCopyPartsInPlane(
   });
 }
 
+const ALL_PLANES: readonly PlaneId[] = ['front', 'side', 'top'];
+
+function getRotatedExtrudePlane(
+  extrudePlane: PlaneId,
+  rotationPlane: PlaneId
+): PlaneId {
+  if (extrudePlane === rotationPlane) {
+    return extrudePlane;
+  }
+  const rotMeta = PLANE_META[rotationPlane];
+  const extMeta = PLANE_META[extrudePlane];
+  const nextWAxis =
+    extMeta.wAxis === rotMeta.uAxis ? rotMeta.vAxis : rotMeta.uAxis;
+  return (
+    ALL_PLANES.find((p) => PLANE_META[p].wAxis === nextWAxis) ?? extrudePlane
+  );
+}
+
+function rotateNormalizedProfilePoint(
+  pt: Point2D,
+  fromExtrudePlane: PlaneId,
+  toExtrudePlane: PlaneId,
+  rotationPlane: PlaneId,
+  clockwise: boolean
+): Point2D {
+  const fromMeta = PLANE_META[fromExtrudePlane];
+  const rotMeta = PLANE_META[rotationPlane];
+  const toMeta = PLANE_META[toExtrudePlane];
+
+  // Embed normalized 2D point from `fromExtrudePlane` into the part's unit 3D cube [0, 1]^3
+  const p3: Record<'x' | 'y' | 'z', number> = { x: 0.5, y: 0.5, z: 0.5 };
+  p3[fromMeta.uAxis] = pt.u;
+  p3[fromMeta.vAxis] = pt.v;
+
+  // Apply exact 90° rigid rotation in `rotationPlane` around `rotMeta.wAxis`
+  const pu = p3[rotMeta.uAxis];
+  const pv = p3[rotMeta.vAxis];
+  const pw = p3[rotMeta.wAxis];
+
+  const r3: Record<'x' | 'y' | 'z', number> = { x: 0.5, y: 0.5, z: 0.5 };
+  r3[rotMeta.uAxis] = clockwise ? pv : 1 - pv;
+  r3[rotMeta.vAxis] = clockwise ? 1 - pu : pu;
+  r3[rotMeta.wAxis] = pw;
+
+  return {
+    u: Math.round(r3[toMeta.uAxis] * 1e6) / 1e6,
+    v: Math.round(r3[toMeta.vAxis] * 1e6) / 1e6,
+  };
+}
+
 /**
- * Rotates parts by 90 degrees around their collective 2D bounding-box center in `plane`,
- * swapping `uSpan` and `vSpan` and rotating normalized `points` & `holes` when `part.extrudePlane === plane`.
+ * Rigidly rotates parts by 90 degrees around their collective 2D bounding-box center in `plane`.
+ * Updates `extrudePlane`, `points` (CCW), and `holes` (CW) via exact 3D orthogonal rotation so
+ * notches, drilled holes, polygons, and cylinders preserve their exact 3D geometry in every view.
  */
 export function rotateParts90InPlane(
   parts: WoodPart[],
@@ -571,19 +622,39 @@ export function rotateParts90InPlane(
     const nextU = rotCenterU - nextUSpan * 0.5;
     const nextV = rotCenterV - nextVSpan * 0.5;
 
+    const nextExtrudePlane = getRotatedExtrudePlane(part.extrudePlane, plane);
+
     let nextPoints = clonePartPoints(part);
     let nextHoles = clonePartHoles(part);
-    if (
-      part.shape === 'polygon' &&
-      part.extrudePlane === plane &&
-      nextPoints &&
-      nextPoints.length >= 3
-    ) {
-      const rotateNormPt = (pt: Point2D): Point2D =>
-        clockwise ? { u: pt.v, v: 1 - pt.u } : { u: 1 - pt.v, v: pt.u };
-      nextPoints = nextPoints.map(rotateNormPt);
+    if (part.shape === 'polygon' && nextPoints && nextPoints.length >= 3) {
+      nextPoints = nextPoints.map((pt) =>
+        rotateNormalizedProfilePoint(
+          pt,
+          part.extrudePlane,
+          nextExtrudePlane,
+          plane,
+          clockwise
+        )
+      );
+      if (polygonSignedArea2D(nextPoints) < 0) {
+        nextPoints.reverse();
+      }
       if (nextHoles) {
-        nextHoles = nextHoles.map((ring) => ring.map(rotateNormPt));
+        nextHoles = nextHoles.map((ring) => {
+          const rotRing = ring.map((pt) =>
+            rotateNormalizedProfilePoint(
+              pt,
+              part.extrudePlane,
+              nextExtrudePlane,
+              plane,
+              clockwise
+            )
+          );
+          if (polygonSignedArea2D(rotRing) > 0) {
+            rotRing.reverse();
+          }
+          return rotRing;
+        });
       }
     }
 
@@ -596,6 +667,7 @@ export function rotateParts90InPlane(
 
     return {
       ...rotated,
+      extrudePlane: nextExtrudePlane,
       points: nextPoints,
       holes: nextHoles,
     };

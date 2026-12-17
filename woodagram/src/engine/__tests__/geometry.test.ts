@@ -1202,4 +1202,153 @@ describe('subtractive 2D cutting & hole operations', () => {
     expect(slats).toHaveLength(4);
     expect(slats.map((s) => s.x)).toEqual([0, 60, 120, 180]);
   });
+
+  it('preserves exact 3D rigid-body geometry when rotating notched/holed polygons and cylinders in ANY plane', () => {
+    const planes: Array<'front' | 'side' | 'top'> = ['front', 'side', 'top'];
+
+    // Helper: extract sorted 3D vertices of a polygon part's outer ring (at both extrusion faces)
+    const extract3DOuterVertices = (part: WoodPart): Array<[number, number, number]> => {
+      const b = getPartBounds2D(part, part.extrudePlane);
+      const outline = getPartWorldOutline2D(part, part.extrudePlane);
+      const verts: Array<[number, number, number]> = [];
+      for (const w of [b.w, b.w + b.wSpan]) {
+        for (const pt of outline) {
+          if (part.extrudePlane === 'front') verts.push([pt.u, pt.v, w]);
+          else if (part.extrudePlane === 'side') verts.push([w, pt.v, pt.u]);
+          else verts.push([pt.u, w, pt.v]);
+        }
+      }
+      return verts;
+    };
+
+    const rotate3DPointAroundCenter = (
+      v: [number, number, number],
+      c: [number, number, number],
+      rotPlane: 'front' | 'side' | 'top',
+      clockwise: boolean
+    ): [number, number, number] => {
+      const dx = v[0] - c[0];
+      const dy = v[1] - c[1];
+      const dz = v[2] - c[2];
+      if (rotPlane === 'front') {
+        // (u=x, v=y): CW (dx, dy) -> (dy, -dx)
+        return clockwise
+          ? [c[0] + dy, c[1] - dx, v[2]]
+          : [c[0] - dy, c[1] + dx, v[2]];
+      }
+      if (rotPlane === 'side') {
+        // (u=z, v=y): CW (dz, dy) -> (dy, -dz)
+        return clockwise
+          ? [v[0], c[1] - dz, c[2] + dy]
+          : [v[0], c[1] + dz, c[2] - dy];
+      }
+      // top: (u=x, v=z): CW (dx, dz) -> (dz, -dx)
+      return clockwise
+        ? [c[0] + dz, v[1], c[2] - dx]
+        : [c[0] - dz, v[1], c[2] + dx];
+    };
+
+    const sortVerts = (vs: Array<[number, number, number]>) =>
+      [...vs].sort(
+        (a, b) =>
+          Math.round((a[0] - b[0]) * 100) ||
+          Math.round((a[1] - b[1]) * 100) ||
+          Math.round((a[2] - b[2]) * 100)
+      );
+
+    for (const startPlane of planes) {
+      // Build an asymmetric notched + drilled-hole board in `startPlane`
+      const base = createPresetShapePart({
+        shapeKind: 'box',
+        plane: startPlane,
+        u: 20,
+        v: 30,
+        uSpan: 140,
+        vSpan: 90,
+        w: 10,
+        wSpan: 18,
+        texture: 'medium-wood',
+        name: 'Notched Board',
+      });
+      // Carve an asymmetric top-right corner notch
+      const [notched] = cutPartWithPolygon2D(
+        base,
+        startPlane,
+        createRectPolygon2D(120, 85, 50, 50)
+      );
+      // Drill an off-center circular hole
+      const [notchedAndHoled] = cutPartWithPolygon2D(
+        notched,
+        startPlane,
+        createCirclePolygon2D(55, 60, 12, 16)
+      );
+      expect(notchedAndHoled.extrudePlane).toBe(startPlane);
+      expect(notchedAndHoled.holes).toHaveLength(1);
+
+      const origCenter: [number, number, number] = [
+        notchedAndHoled.x + notchedAndHoled.width * 0.5,
+        notchedAndHoled.y + notchedAndHoled.height * 0.5,
+        notchedAndHoled.z + notchedAndHoled.depth * 0.5,
+      ];
+      const origVerts = extract3DOuterVertices(notchedAndHoled);
+
+      for (const rotPlane of planes) {
+        for (const clockwise of [true, false]) {
+          const [rotated] = rotateParts90InPlane(
+            [notchedAndHoled],
+            rotPlane,
+            clockwise
+          );
+
+          // 1) Winding invariants preserved (outer CCW > 0, hole CW < 0)
+          expect(polygonSignedArea2D(rotated.points!)).toBeGreaterThan(0);
+          expect(rotated.holes).toHaveLength(1);
+          expect(polygonSignedArea2D(rotated.holes![0])).toBeLessThan(0);
+
+          // 2) Exact 3D rigid-body vertex set matches analytical 3D rotation
+          const expectedVerts = sortVerts(
+            origVerts.map((v) =>
+              rotate3DPointAroundCenter(v, origCenter, rotPlane, clockwise)
+            )
+          );
+          const actualVerts = sortVerts(extract3DOuterVertices(rotated));
+          expect(actualVerts).toHaveLength(expectedVerts.length);
+          for (let i = 0; i < expectedVerts.length; i++) {
+            expect(actualVerts[i][0]).toBeCloseTo(expectedVerts[i][0], 3);
+            expect(actualVerts[i][1]).toBeCloseTo(expectedVerts[i][1], 3);
+            expect(actualVerts[i][2]).toBeCloseTo(expectedVerts[i][2], 3);
+          }
+
+          // 3) 4x 90° rotations return exact original extrudePlane & dimensions
+          let curr = notchedAndHoled;
+          for (let k = 0; k < 4; k++) {
+            [curr] = rotateParts90InPlane([curr], rotPlane, clockwise);
+          }
+          expect(curr.extrudePlane).toBe(startPlane);
+          expect(curr.width).toBeCloseTo(notchedAndHoled.width, 4);
+          expect(curr.height).toBeCloseTo(notchedAndHoled.height, 4);
+          expect(curr.depth).toBeCloseTo(notchedAndHoled.depth, 4);
+        }
+      }
+    }
+
+    // Cylinder dowel extruded along Z ('front') rotated 90° in Top view becomes extruded along X ('side')
+    const dowel = createPresetShapePart({
+      shapeKind: 'cylinder',
+      plane: 'front',
+      u: 0,
+      v: 0,
+      uSpan: 16,
+      vSpan: 16,
+      w: 0,
+      wSpan: 120,
+      texture: 'dark-wood',
+      name: 'Perch Dowel',
+    });
+    const [dowelSide] = rotateParts90InPlane([dowel], 'top', true);
+    expect(dowelSide.extrudePlane).toBe('side');
+    expect(dowelSide.width).toBe(120);
+    expect(dowelSide.height).toBe(16);
+    expect(dowelSide.depth).toBe(16);
+  });
 });
