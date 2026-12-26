@@ -1,0 +1,13 @@
+[project]
+name = "atlas-gateway"
+version = "3.0.0"
+description = "Serves the benchmark's stdio MCP servers over HTTP, one restricted session per task"
+requires-python = ">=3.12"
+dependencies = ["mcp>=2.4,<3", "starlette", "uvicorn"]
+
+[project.scripts]
+atlas-gateway = "atlas_gateway.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
