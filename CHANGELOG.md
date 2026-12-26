@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.0.0 — Key-free, with any harness
+
+- Removed the 16 MCP servers that need credentials, their data exports, and the tasks that
+  depend on them. 89 of the 500 tasks remain (`keyfree`); 30 of those are unchanged (`strict`).
+- The agent harness is now any command. The TypeScript harness is replaced by pi in code mode
+  (default) and Claude Code.
+- Each task runs in its own container. Servers are standard MCP endpoints behind a gateway
+  that enforces the tool allowlist and call limit and logs calls. The response cache is gone.
+- `run_eval.py`, `run_all.sh`, the scoring and diagnostics scripts and the Makefile are
+  replaced by the `atlas` command. Results are JSON files per task instead of CSVs.
+- `LLM_BASE_URL` now includes the `/v1`.
+- Fixed: server dependencies are resolved as of a fixed date. The 1.2.8 image had picked up
+  mcp 2.x, with which most of the Python servers crash on import.
+- Fixed: the Met Museum server's search uses the API's v1.1 endpoint. v1 was retired on
+  2026-10-01, which broke all 17 tasks that use that server.
+- Removed: the Harbor task converter.
+
 ## v2.0.0 — Agent harness migration to TypeScript
 
 ### What changed

@@ -113,10 +113,18 @@
       "check": {"tool": "read_graph", "args": {}, "expect": "entities"}
     },
     "met-museum": {
-      "install": {"npm": "metmuseum-mcp@0.9.2"},
+      "install": {
+        "npm": "metmuseum-mcp@0.9.2",
+        "patch": {
+          "why": "The Met retired v1/search on 2026-10-01. Its replacement returns at most 500 IDs per page.",
+          "file": "node_modules/metmuseum-mcp/dist/tools/SearchMuseumObjectsTool.js",
+          "old": "/public/collection/v1/search'",
+          "new": "/public/collection/v1.1/search?limit=500'"
+        }
+      },
       "command": "metmuseum-mcp",
       "argOverrides": {"get-museum-object": {"returnImage": false}},
-      "check": {"tool": "get-museum-object", "args": {"objectId": 32907}, "expect": "Title:"}
+      "check": {"tool": "search-museum-objects", "args": {"q": "Suzuki Osamu"}, "expect": "Object IDs"}
     },
     "open-library": {
       "install": {"npm": "@geobio/mcp-open-library@0.1.6"},

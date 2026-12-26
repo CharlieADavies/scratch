@@ -35,6 +35,12 @@ def install_server(name, spec, before):
         target.mkdir(parents=True)
         run("npm", "install", "--prefix", target, "--before", before,
             "--no-audit", "--no-fund", install["npm"])
+    if patch := install.get("patch"):
+        path = target / patch["file"]
+        text = path.read_text()
+        if text.count(patch["old"]) != 1:
+            sys.exit(f"{name}: the patch no longer applies to {path}")
+        path.write_text(text.replace(patch["old"], patch["new"]))
     print(f"installed {name}", flush=True)
 
 

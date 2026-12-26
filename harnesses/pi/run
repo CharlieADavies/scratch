@@ -27,6 +27,7 @@ const args = [
   "--mode", "json",
   "--agent-dir", agentDir,
   "--tools", "codemode",
+  "--extension", join(import.meta.dirname, "wait-for-mcp.js"),
   "--no-session", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve",
   "--offline",
   "--model", ATLAS_MODEL,
