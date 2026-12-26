@@ -44,7 +44,7 @@
       "check": {
         "tool": "resolve-library-id",
         "args": {"libraryName": "react"},
-        "expect": "Library ID: /"
+        "expect": "/react"
       }
     },
     "ddg-search": {

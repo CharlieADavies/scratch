@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Runs Claude Code with only the task's MCP tools.
+
+Its built-in tools are off, since they would act on the host instead of the sandbox, and user
+and project settings are not loaded. ATLAS_MODEL is a model name such as sonnet.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+config = os.environ["ATLAS_MCP_CONFIG"]
+artifacts = Path(os.environ["ATLAS_ARTIFACTS_DIR"])
+servers = json.loads(Path(config).read_text())["mcpServers"]
+
+with (artifacts / "transcript.jsonl").open("w+") as transcript:
+    status = subprocess.run(
+        [
+            "claude", "--print", "--model", os.environ["ATLAS_MODEL"],
+            "--tools", "",
+            "--allowedTools", ",".join(f"mcp__{name}" for name in servers),
+            "--mcp-config", config, "--strict-mcp-config",
+            "--setting-sources", "", "--no-session-persistence",
+            "--output-format", "stream-json", "--verbose",
+        ],
+        stdout=transcript,  # the prompt is on stdin
+    ).returncode
+    transcript.seek(0)
+    events = [json.loads(line) for line in transcript]
+
+result = next((event for event in reversed(events) if event["type"] == "result"), {})
+if status or not result or result["is_error"]:
+    sys.exit(f"claude failed with status {status}: {result.get('result') or result.get('errors')}")
+if result["permission_denials"]:
+    denied = sorted({denial["tool_name"] for denial in result["permission_denials"]})
+    sys.exit(f"claude was denied permission to use {', '.join(denied)}")
+
+usage = result["usage"]
+(artifacts / "usage.json").write_text(json.dumps({
+    "input_tokens": usage["input_tokens"]
+    + usage["cache_read_input_tokens"]
+    + usage["cache_creation_input_tokens"],
+    "output_tokens": usage["output_tokens"],
+    "cost_usd": result["total_cost_usd"],
+}))
+print(result["result"])

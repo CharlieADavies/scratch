@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Runs pi (https://pi.dev) with the task's MCP servers in code mode: the model gets a single
+// `codemode` tool and writes JavaScript that finds and calls the MCP tools. pi's own file and
+// shell tools stay off, since they would act on the host instead of the sandbox.
+//
+// With LLM_BASE_URL set, ATLAS_MODEL is a model at that OpenAI-compatible endpoint.
+// Otherwise it is a pi model such as anthropic/claude-sonnet-5-6, using pi's usual
+// environment variables for credentials.
+import { spawn } from "node:child_process";
+import { createWriteStream, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const { ATLAS_MODEL, ATLAS_MCP_CONFIG, ATLAS_ARTIFACTS_DIR, LLM_BASE_URL, PI_MODEL_CONFIG } = process.env;
+
+const agentDir = mkdtempSync(join(tmpdir(), "atlas-pi-"));
+const writeConfig = (name, value) => writeFileSync(join(agentDir, name), JSON.stringify(value));
+
+const mcp = JSON.parse(readFileSync(ATLAS_MCP_CONFIG, "utf8"));
+for (const server of Object.values(mcp.mcpServers)) {
+  server.exposure = "codemode";
+  server.timeout = 300; // the gateway enforces the real per-call limit
+}
+writeConfig("mcp.json", mcp);
+
+const args = [
+  "--mode", "json",
+  "--agent-dir", agentDir,
+  "--tools", "codemode",
+  "--no-session", "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-approve",
+  "--offline",
+  "--model", ATLAS_MODEL,
+];
+if (LLM_BASE_URL) {
+  args.push("--provider", "atlas");
+  writeConfig("models.json", {
+    providers: {
+      atlas: {
+        baseUrl: LLM_BASE_URL,
+        api: "openai-completions",
+        apiKey: process.env.LLM_API_KEY ? "$LLM_API_KEY" : "none",
+        // PI_MODEL_CONFIG adds fields such as contextWindow, reasoning or cost.
+        models: [{ id: ATLAS_MODEL, ...JSON.parse(PI_MODEL_CONFIG || "{}") }],
+      },
+    },
+  });
+}
+
+const pi = spawn(join(import.meta.dirname, "node_modules/.bin/pi"), args, {
+  stdio: ["inherit", "pipe", "inherit"], // the prompt is on stdin
+});
+const transcript = createWriteStream(join(ATLAS_ARTIFACTS_DIR, "transcript.jsonl"));
+const usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
+let answer = "";
+let last;
+
+function onEvent(line) {
+  const event = JSON.parse(line);
+  if (event.type !== "message_end") return;
+  const { message } = event;
+  transcript.write(JSON.stringify(message) + "\n");
+  if (message.role !== "assistant") return;
+  last = message;
+  const text = message.content.filter((c) => c.type === "text").map((c) => c.text).join("");
+  if (text.trim()) answer = text;
+  if (message.usage) {
+    const { input, output, cacheRead = 0, cacheWrite = 0, cost } = message.usage;
+    usage.input_tokens += input + cacheRead + cacheWrite;
+    usage.output_tokens += output;
+    usage.cost_usd += cost?.total ?? 0;
+  }
+}
+
+// Split on LF only: pi's JSON may contain other Unicode line separators.
+let buffer = "";
+pi.stdout.setEncoding("utf8");
+pi.stdout.on("data", (chunk) => {
+  const lines = (buffer + chunk).split("\n");
+  buffer = lines.pop();
+  lines.filter(Boolean).forEach(onEvent);
+});
+
+pi.on("error", (error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+pi.on("close", (code) => {
+  rmSync(agentDir, { recursive: true, force: true });
+  transcript.end();
+  writeFileSync(join(ATLAS_ARTIFACTS_DIR, "usage.json"), JSON.stringify(usage));
+  const failed = !last || last.stopReason === "error" || last.stopReason === "aborted";
+  if (code || failed) {
+    console.error(last?.errorMessage ?? `pi exited with status ${code} without a reply`);
+    process.exitCode = 1;
+  } else {
+    console.log(answer);
+  }
+});
