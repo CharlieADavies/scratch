@@ -1,0 +1,177 @@
+{
+  "resolvedBefore": "2026-07-15",
+  "servers": {
+    "arxiv": {
+      "install": {"pip": "arxiv-mcp-server==0.2.11"},
+      "command": "arxiv-mcp-server",
+      "check": {
+        "tool": "search_papers",
+        "args": {"query": "machine learning", "max_results": 1},
+        "expect": "\"papers\""
+      }
+    },
+    "calculator": {
+      "install": {"pip": "mcp-server-calculator==0.2.0"},
+      "command": "mcp-server-calculator",
+      "check": {"tool": "calculate", "args": {"expression": "2 + 2"}, "expect": "4"}
+    },
+    "cli-mcp-server": {
+      "install": {"pip": "cli-mcp-server==0.2.5"},
+      "command": "cli-mcp-server",
+      "env": {
+        "ALLOWED_DIR": "/data",
+        "ALLOWED_COMMANDS": "ls,cat,find",
+        "ALLOWED_FLAGS": "ALL",
+        "MAX_COMMAND_LENGTH": "1024",
+        "COMMAND_TIMEOUT": "30",
+        "ALLOW_SHELL_OPERATORS": "false"
+      },
+      "check": {"tool": "run_command", "args": {"command": "ls /data"}, "expect": "Barber Shop.csv"}
+    },
+    "clinicaltrialsgov-mcp-server": {
+      "install": {"npm": "clinicaltrialsgov-mcp-server@1.0.8"},
+      "command": "clinicaltrialsgov-mcp-server",
+      "env": {"MCP_LOG_LEVEL": "info"},
+      "check": {
+        "tool": "clinicaltrials_list_studies",
+        "args": {"query": {"term": "diabetes"}, "pageSize": 1},
+        "expect": "nctId"
+      }
+    },
+    "context7": {
+      "install": {"npm": "@upstash/context7-mcp@1.0.14"},
+      "command": "context7-mcp",
+      "check": {
+        "tool": "resolve-library-id",
+        "args": {"libraryName": "react"},
+        "expect": "/react"
+      }
+    },
+    "ddg-search": {
+      "install": {"pip": "duckduckgo-mcp-server==0.5.0"},
+      "command": "duckduckgo-mcp-server",
+      "check": {"tool": "search", "args": {"query": "python programming"}, "expect": "python"}
+    },
+    "desktop-commander": {
+      "install": {"npm": "@wonderwhy-er/desktop-commander@0.2.7"},
+      "command": "desktop-commander",
+      "setup": [
+        {
+          "tool": "set_config_value",
+          "args": {"key": "allowedDirectories", "value": ["/data"]}
+        }
+      ],
+      "check": {"tool": "list_directory", "args": {"path": "/data"}, "expect": "Barber Shop.csv"}
+    },
+    "fetch": {
+      "install": {"pip": "mcp-server-fetch==2025.4.7"},
+      "command": "mcp-server-fetch",
+      "check": {"tool": "fetch", "args": {"url": "https://example.com"}, "expect": "example"}
+    },
+    "filesystem": {
+      "install": {"npm": "@modelcontextprotocol/server-filesystem@2026.7.10"},
+      "command": "mcp-server-filesystem",
+      "args": ["/data"],
+      "check": {
+        "tool": "directory_tree",
+        "args": {"path": "/data", "excludePatterns": ["repos"]},
+        "expect": "Barber Shop.csv"
+      }
+    },
+    "git": {
+      "install": {"pip": "mcp-server-git==2026.7.10"},
+      "command": "mcp-server-git",
+      "check": {
+        "tool": "git_status",
+        "args": {"repo_path": "/data/repos/mcp-server-calculator"},
+        "expect": "HEAD"
+      }
+    },
+    "mcp-code-executor": {
+      "install": {"npm": "@geobio/code_execution_server@0.2.1"},
+      "command": "mcp_code_execution_server",
+      "env": {
+        "CODE_STORAGE_DIR": "/data/repos/mcp_code_executor_workspace",
+        "ENV_TYPE": "venv-uv",
+        "UV_VENV_PATH": "/data/repos/mcp_code_executor_workspace/.venv"
+      },
+      "check": {"tool": "execute_code", "args": {"code": "print(1 + 1)"}, "expect": "\"success\""}
+    },
+    "mcp-server-code-runner": {
+      "install": {"npm": "mcp-server-code-runner@0.1.7"},
+      "command": "mcp-server-code-runner",
+      "check": {
+        "tool": "run-code",
+        "args": {"languageId": "python", "code": "print(1 + 1)"},
+        "expect": "2"
+      }
+    },
+    "memory": {
+      "install": {"npm": "@modelcontextprotocol/server-memory@2025.8.4"},
+      "command": "mcp-server-memory",
+      "env": {"MEMORY_FILE_PATH": "/data/repos/memory_mcp_server/memories-for-mcp.json"},
+      "check": {"tool": "read_graph", "args": {}, "expect": "entities"}
+    },
+    "met-museum": {
+      "install": {
+        "npm": "metmuseum-mcp@0.9.2",
+        "patch": {
+          "why": "The Met retired v1/search on 2026-10-01. Its replacement returns at most 500 IDs per page.",
+          "file": "node_modules/metmuseum-mcp/dist/tools/SearchMuseumObjectsTool.js",
+          "old": "/public/collection/v1/search'",
+          "new": "/public/collection/v1.1/search?limit=500'"
+        }
+      },
+      "command": "metmuseum-mcp",
+      "argOverrides": {"get-museum-object": {"returnImage": false}},
+      "check": {"tool": "search-museum-objects", "args": {"q": "Suzuki Osamu"}, "expect": "Object IDs"}
+    },
+    "open-library": {
+      "install": {"npm": "@geobio/mcp-open-library@0.1.6"},
+      "command": "mcp-open-library",
+      "check": {"tool": "get_book_by_title", "args": {"title": "Dune"}, "expect": "Dune"}
+    },
+    "osm-mcp-server": {
+      "install": {"pip": "osm-mcp-server==0.1.1", "python": "3.13"},
+      "command": "osm-mcp-server",
+      "check": {"tool": "geocode_address", "args": {"address": "New York City"}, "expect": "lat"}
+    },
+    "pubmed": {
+      "install": {
+        "pip": "git+https://github.com/geobio/PubMed-MCP-Server.git@e452cfc7d23cd4c0248c177d7814df3d9e82ea3b"
+      },
+      "command": "python",
+      "args": ["-m", "pubmed_server"],
+      "check": {
+        "tool": "search_pubmed_key_words",
+        "args": {"key_words": "diabetes"},
+        "expect": "PMID"
+      }
+    },
+    "weather": {
+      "install": {
+        "npm": "git+https://github.com/geobio/smitheryai-mcp-servers-weather.git#3474c7841d00f5f40c087c5d2188a5c0f41bd134"
+      },
+      "command": "weather",
+      "check": {
+        "tool": "find_weather_stations",
+        "args": {"location": "48.0993244, -123.4256985"},
+        "expect": "Station ID"
+      }
+    },
+    "whois": {
+      "install": {"npm": "@bharathvaj/whois-mcp@1.0.1"},
+      "command": "whois-mcp",
+      "check": {"tool": "whois_domain", "args": {"domain": "example.com"}, "expect": "Domain Name"}
+    },
+    "wikipedia": {
+      "install": {"pip": "wikipedia-mcp==2.0.1"},
+      "command": "wikipedia-mcp",
+      "check": {
+        "tool": "search_wikipedia",
+        "args": {"query": "python", "limit": 1},
+        "expect": "\"title\""
+      }
+    }
+  }
+}

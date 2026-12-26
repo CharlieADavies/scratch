@@ -1,0 +1,27 @@
+[project]
+name = "mcp-atlas-keyfree"
+version = "3.0.0"
+description = "MCP-Atlas tasks that need no API keys, runnable with any agent harness"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+dependencies = ["httpx>=0.28", "pyarrow>=18", "python-dotenv>=1.0"]
+
+[project.scripts]
+atlas = "mcp_atlas.cli:main"
+
+[dependency-groups]
+dev = ["atlas-gateway", "pytest>=8"]
+
+[tool.uv.sources]
+atlas-gateway = { path = "sandbox/gateway", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_atlas"]
