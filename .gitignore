@@ -1,0 +1,28 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Ruff
+.ruff_cache
+
+.DS_Store
+
+.env
+
+# Node.js (services/agent-harness)
+node_modules/
+package-lock.json.bak
+
+# Logs
+logs/
+*.log
+
+# Eval run outputs (per-run dirs: outputs, logs, scoring)
+results/
