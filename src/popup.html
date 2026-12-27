@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vinted Brand Filter</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div class="title-group">
+          <h1>Vinted Brand Filter</h1>
+          <p id="statusText" class="status">Ready on Vinted</p>
+        </div>
+        <label class="switch" title="Enable or disable brand filtering">
+          <input type="checkbox" id="enabledToggle" checked />
+          <span class="slider"></span>
+        </label>
+      </header>
+
+      <form id="addForm" class="add-form" autocomplete="off">
+        <input
+          id="brandInput"
+          type="text"
+          placeholder="Add brand(s), e.g. Shein, Primark"
+          aria-label="Brand name to hide"
+        />
+        <button type="submit" class="btn-primary">Hide</button>
+      </form>
+
+      <label class="option-row" title="Also hide sub-lines like SHEIN EZwear or Zara Trafaluc">
+        <input type="checkbox" id="variantsToggle" checked />
+        <span>Match brand sub-lines (e.g. <em>Shein</em> → <em>SHEIN EZwear</em>)</span>
+      </label>
+
+      <section class="section">
+        <div class="section-header">
+          <h2>Hidden brands <span id="brandCount" class="count-pill">0</span></h2>
+          <button id="clearBtn" type="button" class="btn-link" hidden>Clear all</button>
+        </div>
+        <ul id="brandList" class="brand-list"></ul>
+        <p id="emptyState" class="empty-state">
+          No brands hidden yet. Add one above or pick a quick preset below.
+        </p>
+      </section>
+
+      <section class="section presets-section">
+        <h2>Quick add</h2>
+        <div id="presetsContainer" class="presets"></div>
+      </section>
+    </main>
+
+    <script src="matcher.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

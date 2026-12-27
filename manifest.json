@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "Vinted Brand Filter",
+  "version": "1.0.0",
+  "description": "Hide unwanted brands from Vinted search results and feeds.",
+  "permissions": [
+    "storage"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Vinted Brand Filter",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.vinted.com/*",
+        "*://*.vinted.co.uk/*",
+        "*://*.vinted.fr/*",
+        "*://*.vinted.de/*",
+        "*://*.vinted.es/*",
+        "*://*.vinted.it/*",
+        "*://*.vinted.nl/*",
+        "*://*.vinted.pl/*",
+        "*://*.vinted.be/*",
+        "*://*.vinted.pt/*",
+        "*://*.vinted.at/*",
+        "*://*.vinted.cz/*",
+        "*://*.vinted.dk/*",
+        "*://*.vinted.fi/*",
+        "*://*.vinted.gr/*",
+        "*://*.vinted.hr/*",
+        "*://*.vinted.hu/*",
+        "*://*.vinted.ie/*",
+        "*://*.vinted.lt/*",
+        "*://*.vinted.lu/*",
+        "*://*.vinted.ro/*",
+        "*://*.vinted.se/*",
+        "*://*.vinted.sk/*"
+      ],
+      "css": [
+        "src/content.css"
+      ],
+      "js": [
+        "src/matcher.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
