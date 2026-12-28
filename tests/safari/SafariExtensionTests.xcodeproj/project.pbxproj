@@ -1,0 +1,154 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		5AFA00000000000000000003 /* SafariExtensionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SafariExtensionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5AFA00000000000000000004 /* SafariExtensionTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SafariExtensionTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5AFA00000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		5AFA00000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				5AFA00000000000000000004 /* SafariExtensionTests */,
+				5AFA00000000000000000002 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5AFA00000000000000000002 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5AFA00000000000000000003 /* SafariExtensionTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5AFA00000000000000000007 /* SafariExtensionTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5AFA0000000000000000000B /* Build configuration list for PBXNativeTarget "SafariExtensionTests" */;
+			buildPhases = (
+				5AFA00000000000000000005 /* Sources */,
+				5AFA00000000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5AFA00000000000000000004 /* SafariExtensionTests */,
+			);
+			name = SafariExtensionTests;
+			productName = SafariExtensionTests;
+			productReference = 5AFA00000000000000000003 /* SafariExtensionTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5AFA00000000000000000000 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 5AFA0000000000000000000A /* Build configuration list for PBXProject "SafariExtensionTests" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 5AFA00000000000000000001;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5AFA00000000000000000002 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5AFA00000000000000000007 /* SafariExtensionTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5AFA00000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5AFA00000000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5AFA00000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.charlieadavies.Vinted-Brand-Filter.SafariExtensionTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5AFA0000000000000000000A /* Build configuration list for PBXProject "SafariExtensionTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5AFA00000000000000000008 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5AFA0000000000000000000B /* Build configuration list for PBXNativeTarget "SafariExtensionTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5AFA00000000000000000009 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5AFA00000000000000000000 /* Project object */;
+}

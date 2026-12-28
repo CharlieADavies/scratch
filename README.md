@@ -46,3 +46,11 @@ No build step is required. Run the unit tests with Node.js (v18+):
 ```bash
 node --test tests/matcher.test.mjs
 ```
+
+To test the extension in real Safari, with nobody at the keyboard (macOS with Xcode):
+
+```bash
+scripts/test-safari.sh
+```
+
+Safari on the Mac needs a person to tick **Allow unsigned extensions** and to allow the site, so this uses Safari in the iOS Simulator, which runs the same extension. It wraps `manifest.json`, `icons` and `src` in an iOS app, installs it in a simulator, switches the extension on, opens a Vinted search, hides a brand from the popup and checks that brand's items leave the page and come back. It needs the internet, and leaves screenshots in `dist/safari-test/`.
