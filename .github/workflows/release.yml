@@ -7,8 +7,10 @@ on:
 permissions:
   contents: write
 
+# Every push makes two releases: the Chrome extension, then the Safari app. Each has its
+# own tag, its own zip and its own install guide as the release notes.
 jobs:
-  release:
+  chrome:
     runs-on: ubuntu-latest
     env:
       # No version in the name, so the download link in docs/install.md always works.
@@ -26,33 +28,8 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TAG=vinted-ext-v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
-      # Relative image paths do not resolve in a release body. Pinning them to
-      # this commit keeps the pictures in old releases working. The download link
-      # goes to the latest release in the repo; here it goes to this release's zip.
       - name: Write the release notes from docs/install.md
-        shell: node {0}
-        run: |
-          const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-          const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, ZIP } = process.env;
-          const docs = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/docs/`;
-          const relativeImage = /(\]\(|(?:src|href)=["'])(?![a-z]+:)([^)"'\s]+\.(?:png|jpe?g|gif|webp|svg))/gi;
-
-          const releases = `https://github.com/${GITHUB_REPOSITORY}/releases`;
-          const latestZip = `${releases}/latest/download/${ZIP}`;
-
-          const guide = readFileSync("docs/install.md", "utf8");
-          if (!guide.includes(latestZip)) {
-            console.log(`::error file=docs/install.md::docs/install.md has no download link to ${latestZip}`);
-            process.exitCode = 1;
-          }
-          const notes = guide.replaceAll(latestZip, `${releases}/download/${TAG}/${ZIP}`).replace(relativeImage, (_, before, image) => {
-            if (!existsSync(`docs/${image}`)) {
-              console.log(`::error file=docs/install.md::docs/install.md uses ${image}, but docs/${image} is not in this commit`);
-              process.exitCode = 1;
-            }
-            return before + new URL(image, docs).href;
-          });
-          writeFileSync("notes.md", notes);
+        run: node scripts/release-notes.mjs docs/install.md "$ZIP" "$TAG" > notes.md
 
       # GitHub refuses GITHUB_TOKEN a release whose --target has different
       # workflow files from main, and main does not have this one. So push the
@@ -64,10 +41,51 @@ jobs:
           git push origin "HEAD:refs/tags/$TAG"
 
           # A re-run finds the tag, and maybe the release, already there.
+          # --latest: this is the release that /releases/latest/download/ links reach,
+          # not the Safari one made after it.
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" --clobber
-            gh release edit "$TAG" --notes-file notes.md --draft=false
+            gh release edit "$TAG" --notes-file notes.md --draft=false --latest
           else
-            gh release create "$TAG" "$ZIP" --verify-tag --notes-file notes.md \
+            gh release create "$TAG" "$ZIP" --verify-tag --notes-file notes.md --latest \
               --title "Vinted Brand Filter v$VERSION (build $GITHUB_RUN_NUMBER)"
           fi
+
+  safari:
+    needs: chrome
+    runs-on: macos-latest
+    env:
+      # No version in the name, so the download link in docs/install-safari.md always works.
+      ZIP: vinted-brand-filter-safari.zip
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the app
+        run: |
+          version=$(jq -er .version manifest.json)
+          scripts/build-safari.sh "$GITHUB_RUN_NUMBER"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=vinted-ext-safari-v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "CHROME_TAG=vinted-ext-v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Write the release notes from docs/install-safari.md
+        run: node scripts/release-notes.mjs docs/install-safari.md "$ZIP" "$TAG" > notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push origin "HEAD:refs/tags/$TAG"
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "dist/$ZIP" --clobber
+            gh release edit "$TAG" --notes-file notes.md --draft=false --latest=false
+          else
+            gh release create "$TAG" "dist/$ZIP" --verify-tag --notes-file notes.md --latest=false \
+              --title "Vinted Brand Filter for Safari v$VERSION (build $GITHUB_RUN_NUMBER)"
+          fi
+
+          # /releases/latest/download/ only reaches the latest release, which is the
+          # Chrome one. A copy of the zip there keeps the download link in
+          # docs/install-safari.md working.
+          gh release upload "$CHROME_TAG" "dist/$ZIP" --clobber

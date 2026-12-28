@@ -177,13 +177,21 @@
   }
 
   /**
-   * Ask the tab's content script what it is hiding and which brands it can see. Chrome only
-   * injects content scripts on page load, so a Vinted tab that was already open when the
-   * extension was installed or reloaded has none: inject it (allowed by activeTab) and ask
-   * again. Resolves to null when the tab isn't a Vinted page.
+   * Ask the tab's content script what it is hiding and which brands it can see. Browsers only
+   * inject content scripts on page load, so a Vinted tab that was already open when the
+   * extension was installed or reloaded has none (nor does one Safari has not yet been
+   * allowed on): inject it (allowed by activeTab) and ask again. Resolves to null when the
+   * tab isn't a Vinted page.
    */
   async function getTabStats(tab) {
-    const ask = () => chrome.tabs.sendMessage(tab.id, { type: "GET_STATS" });
+    const ask = async () => {
+      const stats = await chrome.tabs.sendMessage(tab.id, { type: "GET_STATS" });
+      if (!stats) {
+        // Chrome rejects when no content script is listening; Safari resolves with nothing.
+        throw new Error("No content script answered");
+      }
+      return stats;
+    };
     try {
       return await ask();
     } catch {

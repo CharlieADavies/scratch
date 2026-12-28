@@ -2,6 +2,8 @@
 
 <a href="https://github.com/CharlieADavies/scratch/releases/latest/download/vinted-brand-filter-extension.zip"><img src="images/download-button.png" width="560" alt="Download the extension (.zip)"></a>
 
+Using Safari? Follow the [Safari guide](https://github.com/CharlieADavies/scratch/blob/vinted-ext/docs/install-safari.md) instead.
+
 ## 1. Double-click the zip to unzip it
 
 <img src="images/01-unzip.png" width="560" alt="Finder showing Downloads: vinted-brand-filter-extension.zip boxed as 1, and the vinted-brand-filter folder it unzips to, with manifest.json inside, boxed as 2.">
