@@ -1,11 +1,15 @@
 #!/bin/bash
 # Test the extension in real Safari, with nobody at the keyboard.
 #
-# Safari on the Mac cannot be driven without a person: every launch it needs "Allow
-# unsigned extensions" ticked, and the site has to be allowed from the toolbar. Safari in
-# the iOS Simulator runs the same extension with neither limit, so this wraps the same
-# manifest.json, icons and src in an iOS app, installs it in a simulator and runs
-# tests/safari, which switches the extension on, opens Vinted and hides a brand.
+# Safari on the Mac cannot be tested without a person (tried on Safari 27):
+#   - "Allow unsigned extensions" asks for the Mac password on every launch;
+#   - Safari will not switch an extension on from an automated click ("Safari detected an
+#     app or service that interfered with clicking");
+#   - safaridriver loads the extension, but has no way to allow it on a site, and its
+#     windows stop any other click ("remotely controlled by an automated test").
+# Safari in the iOS Simulator runs the same extension with none of these limits, so this
+# wraps the same manifest.json, icons and src in an iOS app, installs it in a simulator
+# and runs tests/safari, which switches the extension on, opens Vinted and hides a brand.
 #
 #   scripts/test-safari.sh [simulator UDID]     (needs macOS with Xcode)
 #

@@ -53,4 +53,4 @@ To test the extension in real Safari, with nobody at the keyboard (macOS with Xc
 scripts/test-safari.sh
 ```
 
-Safari on the Mac needs a person to tick **Allow unsigned extensions** and to allow the site, so this uses Safari in the iOS Simulator, which runs the same extension. It wraps `manifest.json`, `icons` and `src` in an iOS app, installs it in a simulator, switches the extension on, opens a Vinted search, hides a brand from the popup and checks that brand's items leave the page and come back. It needs the internet, and leaves screenshots in `dist/safari-test/`.
+Safari on the Mac needs a person: it asks for the Mac password to tick **Allow unsigned extensions** and refuses automated clicks that switch an extension on. So this uses Safari in the iOS Simulator, which runs the same extension. It wraps `manifest.json`, `icons` and `src` in an iOS app, installs it in a simulator, switches the extension on, opens a Vinted search, hides a brand from the popup and checks that brand's items leave the page and come back. It needs the internet, and leaves screenshots in `dist/safari-test/`.
