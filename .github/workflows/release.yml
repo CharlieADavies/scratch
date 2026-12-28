@@ -10,6 +10,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # No version in the name, so the download link in docs/install.md always works.
+      ZIP: vinted-brand-filter-extension.zip
     steps:
       - uses: actions/checkout@v7
 
@@ -19,22 +22,30 @@ jobs:
       - name: Build the zip
         run: |
           version=$(jq -er .version manifest.json)
-          zip="vinted-brand-filter-v$version.zip"
-          git archive --format=zip --prefix=vinted-brand-filter/ --output="$zip" HEAD manifest.json icons src
+          git archive --format=zip --prefix=vinted-brand-filter/ --output="$ZIP" HEAD manifest.json icons src
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "ZIP=$zip" >> "$GITHUB_ENV"
+          echo "TAG=vinted-ext-v$version-build.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
 
       # Relative image paths do not resolve in a release body. Pinning them to
-      # this commit keeps the pictures in old releases working.
+      # this commit keeps the pictures in old releases working. The download link
+      # goes to the latest release in the repo; here it goes to this release's zip.
       - name: Write the release notes from docs/install.md
         shell: node {0}
         run: |
           const { existsSync, readFileSync, writeFileSync } = require("node:fs");
-          const { GITHUB_REPOSITORY, GITHUB_SHA } = process.env;
+          const { GITHUB_REPOSITORY, GITHUB_SHA, TAG, ZIP } = process.env;
           const docs = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/docs/`;
           const relativeImage = /(\]\(|(?:src|href)=["'])(?![a-z]+:)([^)"'\s]+\.(?:png|jpe?g|gif|webp|svg))/gi;
 
-          const notes = readFileSync("docs/install.md", "utf8").replace(relativeImage, (_, before, image) => {
+          const releases = `https://github.com/${GITHUB_REPOSITORY}/releases`;
+          const latestZip = `${releases}/latest/download/${ZIP}`;
+
+          const guide = readFileSync("docs/install.md", "utf8");
+          if (!guide.includes(latestZip)) {
+            console.log(`::error file=docs/install.md::docs/install.md has no download link to ${latestZip}`);
+            process.exitCode = 1;
+          }
+          const notes = guide.replaceAll(latestZip, `${releases}/download/${TAG}/${ZIP}`).replace(relativeImage, (_, before, image) => {
             if (!existsSync(`docs/${image}`)) {
               console.log(`::error file=docs/install.md::docs/install.md uses ${image}, but docs/${image} is not in this commit`);
               process.exitCode = 1;
@@ -50,14 +61,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="vinted-ext-v$VERSION-build.$GITHUB_RUN_NUMBER"
-          git push origin "HEAD:refs/tags/$tag"
+          git push origin "HEAD:refs/tags/$TAG"
 
           # A re-run finds the tag, and maybe the release, already there.
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "$ZIP" --clobber
-            gh release edit "$tag" --notes-file notes.md --draft=false
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --notes-file notes.md --draft=false
           else
-            gh release create "$tag" "$ZIP" --verify-tag --notes-file notes.md \
+            gh release create "$TAG" "$ZIP" --verify-tag --notes-file notes.md \
               --title "Vinted Brand Filter v$VERSION (build $GITHUB_RUN_NUMBER)"
           fi
