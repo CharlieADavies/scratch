@@ -17,7 +17,9 @@
   const VARIANT_SEPARATORS = new Set([" ", "-", "/", ".", "'", "’", "&", "+", "(", ":"]);
 
   /**
-   * Normalize a brand string for reliable case- and accent-insensitive comparison.
+   * Normalize a brand string for reliable comparison, ignoring case, accents, and the
+   * different ways to write "&" and apostrophes: "Marks and Spencer" = "Marks & Spencer",
+   * "Pull&Bear" = "Pull & Bear". Vinted lists Marks & Spencer under its initials too.
    */
   function normalizeBrand(value) {
     if (typeof value !== "string") {
@@ -27,8 +29,11 @@
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
+      .replace(/[‘’]/g, "'")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .replace(/ ?& ?|(?:^| )and /g, "&")
+      .replace(/^m&s(?= |$)/, "marks&spencer");
   }
 
   /**
@@ -92,6 +97,23 @@
   }
 
   /**
+   * Work out a card's brand from its first description line and its overlay-link text.
+   * Vinted shows the brand on that line, but falls back to the listing title when the
+   * item has no brand, so the line alone can't be trusted. The overlay text tells them
+   * apart in any language: "<listing title>, <brand label>: <brand>, <condition>, ...".
+   */
+  function resolveBrand(descriptionTitle, overlayText) {
+    const clean = (text) => (text || "").replace(/\s+/g, " ").replace(/^[\s,]+/, "").trim();
+    const title = clean(descriptionTitle);
+    const overlay = clean(overlayText);
+    if (!title) {
+      return extractBrandFromOverlayText(overlay);
+    }
+    const isListingTitle = overlay.startsWith(title) && !overlay.includes(`: ${title}`);
+    return isListingTitle ? "" : title;
+  }
+
+  /**
    * Check whether an extracted brand matches any entry in blockedBrands.
    * When matchVariants is true, "Shein" also matches "SHEIN EZwear", "SHEIN-Mod", etc.,
    * while avoiding false positives like "COS" matching "Lacoste".
@@ -124,6 +146,29 @@
     return false;
   }
 
+  /**
+   * Tally brand names (one per item, "" for no brand) into [{ name, count }], most common
+   * first. Spellings that normalize the same are one brand, shown as first seen.
+   */
+  function countBrands(names) {
+    const byNorm = new Map();
+    for (const name of names) {
+      const norm = normalizeBrand(name);
+      if (!norm) {
+        continue;
+      }
+      const entry = byNorm.get(norm);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        byNorm.set(norm, { name, count: 1 });
+      }
+    }
+    return [...byNorm.values()].sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+    );
+  }
+
   const api = {
     DEFAULT_SETTINGS,
     normalizeBrand,
@@ -131,7 +176,9 @@
     mergeBrands,
     removeBrand,
     extractBrandFromOverlayText,
-    isBrandBlocked
+    resolveBrand,
+    isBrandBlocked,
+    countBrands
   };
 
   root.VintedBrandFilter = api;

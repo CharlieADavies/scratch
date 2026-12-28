@@ -15,6 +15,31 @@ test("normalizeBrand handles case, whitespace, and diacritics", () => {
   assert.equal(matcher.normalizeBrand(null), "");
 });
 
+test("brands match however the ampersand or apostrophe is written", () => {
+  const same = [
+    ["Marks & Spencer", "Marks and Spencer", "marks&spencer", "MARKS  &  SPENCER", "M&S", "m & s"],
+    ["Pull & Bear", "Pull&Bear", "pull and bear"],
+    ["H&M", "H & M", "h and m"],
+    ["& Other Stories", "And Other Stories", "&other stories"],
+    ["Levi's", "Levi’s"]
+  ];
+  for (const [onVinted, ...typed] of same) {
+    for (const spelling of typed) {
+      assert.equal(matcher.isBrandBlocked(onVinted, [spelling]), true, `${spelling} hides ${onVinted}`);
+      assert.deepEqual(matcher.mergeBrands([onVinted], [spelling]), [onVinted]);
+      assert.deepEqual(matcher.removeBrand([spelling], onVinted), []);
+    }
+  }
+  assert.equal(matcher.isBrandBlocked("H&M Divided", ["h and m"]), true);
+  assert.equal(matcher.isBrandBlocked("M&S Collection", ["M&S"]), true);
+  assert.equal(matcher.isBrandBlocked("M&S Collection", ["Marks and Spencer"]), true);
+
+  // "and" inside a word is not an ampersand, and different brands stay different
+  assert.equal(matcher.normalizeBrand("Anderson Brand"), "anderson brand");
+  assert.equal(matcher.normalizeBrand("Zand Amsterdam"), "zand amsterdam");
+  assert.equal(matcher.isBrandBlocked("Marks & Spencer", ["H&M", "Pull & Bear"]), false);
+});
+
 test("parseBrandInput splits commas/newlines and deduplicates", () => {
   assert.deepEqual(
     matcher.parseBrandInput("Shein, Primark\nshein,  Boohoo , , H&M "),
@@ -60,6 +85,37 @@ test("extractBrandFromOverlayText parses localized Vinted overlay titles", () =>
     "Sinsay"
   );
   assert.equal(matcher.extractBrandFromOverlayText("No brand field here"), "");
+});
+
+test("resolveBrand tells a brand from a listing title on brandless items", () => {
+  // Overlay text as rendered on live Vinted pages (it starts with two empty label spans)
+  const branded = ",,Mini Kleid, brand: Reserved, condition: New without tags, size: M, 6.00 €, 7.00 €";
+  assert.equal(matcher.resolveBrand("Reserved", branded), "Reserved");
+  assert.equal(matcher.resolveBrand("Shein", ",,Shein, Brand: Shein, Condition: Very good"), "Shein");
+  assert.equal(matcher.resolveBrand("Mayoral", ",,Šaty, neznámy štítok: Mayoral, stav: Nové"), "Mayoral");
+
+  // No brand: Vinted puts the listing title on the brand line instead
+  const brandless = ",,Cos I never wear it, condition: Very good, size: S, 3.00 €, 3.85 €";
+  assert.equal(matcher.resolveBrand("Cos I never wear it", brandless), "");
+  assert.equal(matcher.isBrandBlocked(matcher.resolveBrand("Cos I never wear it", brandless), ["COS"]), false);
+
+  // Either source missing: use the other
+  assert.equal(matcher.resolveBrand("", branded), "Reserved");
+  assert.equal(matcher.resolveBrand("Reserved", ""), "Reserved");
+  assert.equal(matcher.resolveBrand("", ""), "");
+});
+
+test("countBrands tallies spellings together, most common first, skipping brandless items", () => {
+  assert.deepEqual(
+    matcher.countBrands(["Zara", "Shein", "", "SHEIN", "Céline", "shein", "Asos", "Celine"]),
+    [
+      { name: "Shein", count: 3 },
+      { name: "Céline", count: 2 },
+      { name: "Asos", count: 1 },
+      { name: "Zara", count: 1 }
+    ]
+  );
+  assert.deepEqual(matcher.countBrands([]), []);
 });
 
 test("isBrandBlocked matches exact brands and sub-line variants safely", () => {

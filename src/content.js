@@ -1,147 +1,115 @@
 (function () {
   "use strict";
 
-  const {
-    DEFAULT_SETTINGS,
-    extractBrandFromOverlayText,
-    isBrandBlocked
-  } = globalThis.VintedBrandFilter;
+  const { DEFAULT_SETTINGS, resolveBrand, isBrandBlocked, countBrands } =
+    globalThis.VintedBrandFilter;
 
-  const HIDDEN_CLASS = "vbf-hidden";
   const HIDDEN_ATTR = "data-vbf-hidden";
+
+  // Vinted's class names are hashed per build (e.g. "HmDNda_feed-grid__item"), so only
+  // data-testid is stable. Every product card, on every page, has an overlay link whose
+  // testid is "<card testid>--overlay-link":
+  //   catalog/profile "product-item-id-123", home "feed-item",
+  //   seller carousel "item-123", item page "other_user_items-123"
+  const OVERLAY_SUFFIX = "--overlay-link";
+  const TITLE_SUFFIX = "--description-title";
+  const GRID_CELL = '[data-testid="grid-item"]';
 
   let settings = { ...DEFAULT_SETTINGS };
   let hiddenCount = 0;
   let scheduledFrame = null;
 
   /**
-   * Extract the brand name from a Vinted product card element.
+   * Find every product card on the page, with the overlay link that identifies it.
    */
-  function extractBrandFromCard(card) {
-    // 1. Primary Vinted catalog/feed testid for the brand line
-    const descTitle = card.querySelector('[data-testid$="--description-title"]');
-    if (descTitle && descTitle.textContent) {
-      const text = descTitle.textContent.trim();
-      if (text) {
-        return text;
+  function findCards() {
+    const cards = [];
+    for (const link of document.querySelectorAll(`[data-testid$="${OVERLAY_SUFFIX}"]`)) {
+      const cardTestId = link.getAttribute("data-testid").slice(0, -OVERLAY_SUFFIX.length);
+      let el = link.parentElement;
+      while (el && el.getAttribute("data-testid") !== cardTestId) {
+        el = el.parentElement;
+      }
+      if (el) {
+        cards.push({ el, link });
       }
     }
+    return cards;
+  }
 
-    // 2. Overlay link title / aria-label contains structured "brand: <Brand>" metadata
-    const overlayLink =
-      card.querySelector('[data-testid$="--overlay-link"]') ||
-      card.querySelector('a[href*="/items/"][title], a[href*="/items/"][aria-label]');
-    if (overlayLink) {
-      const metaText =
-        overlayLink.getAttribute("title") || overlayLink.getAttribute("aria-label") || "";
-      const parsed = extractBrandFromOverlayText(metaText);
-      if (parsed) {
-        return parsed;
-      }
-    }
-
-    // 3. Explicit brand testid fallback
-    const brandTestId = card.querySelector('[data-testid*="brand"]');
-    if (brandTestId && brandTestId.textContent) {
-      const text = brandTestId.textContent.trim();
-      if (text) {
-        return text;
-      }
-    }
-
-    // 4. Legacy/fallback item-box description paragraph
-    const descParagraph = card.querySelector(".new-item-box__description p");
-    if (descParagraph && descParagraph.textContent) {
-      const text = descParagraph.textContent.trim();
-      if (text) {
-        return text;
-      }
-    }
-
-    return "";
+  function getBrand({ el, link }) {
+    const title = el.querySelector(`[data-testid$="${TITLE_SUFFIX}"]`);
+    return resolveBrand(title ? title.textContent : "", link.textContent.trim() || link.title);
   }
 
   /**
-   * Resolve the hideable grid-cell wrapper for a product card element so hiding it
-   * does not leave empty gaps in Vinted's grid layout.
+   * Climb from a card through wrappers that hold nothing else, so hiding it leaves no
+   * gap in the surrounding list or carousel.
    */
   function getHideTarget(card) {
-    const gridCell = card.closest(
-      '.feed-grid__item, [data-testid="grid-item"], [data-testid$="--grid-item"]'
-    );
-    if (gridCell && !gridCell.classList.contains("feed-grid__item--full-row")) {
-      return gridCell;
-    }
-    return card;
-  }
-
-  /**
-   * Find all distinct product card containers currently in the DOM.
-   */
-  function findProductCards() {
-    const targets = new Set();
-
-    // Standard feed grid items containing an item link or product-item testid
-    const gridItems = document.querySelectorAll(
-      '.feed-grid__item:not(.feed-grid__item--full-row), [data-testid="grid-item"], [data-testid$="--grid-item"]'
-    );
-    for (const item of gridItems) {
-      if (
-        item.querySelector(
-          '[data-testid$="--description-title"], [data-testid$="--overlay-link"], a[href*="/items/"]'
-        )
-      ) {
-        targets.add(item);
+    let target = card;
+    for (let i = 0; i < 3; i += 1) {
+      const parent = target.parentElement;
+      if (!parent || parent === document.body || parent.children.length !== 1) {
+        break;
       }
+      target = parent;
     }
-
-    // Fallback for carousels / recommendations / profile grids outside .feed-grid__item
-    const productBoxes = document.querySelectorAll(
-      '[data-testid^="product-item-id-"], .new-item-box__container'
-    );
-    for (const box of productBoxes) {
-      const testId = box.getAttribute("data-testid") || "";
-      // Skip inner sub-elements like --overlay-link, --image, --description-title
-      if (testId.includes("--")) {
-        continue;
-      }
-      targets.add(getHideTarget(box));
-    }
-
-    return targets;
+    return target;
   }
 
   /**
    * Scan the page and show/hide product cards according to current settings.
    */
   function applyFilter() {
-    scheduledFrame = null;
-    const cards = findProductCards();
+    if (scheduledFrame !== null) {
+      window.cancelAnimationFrame(scheduledFrame);
+      scheduledFrame = null;
+    }
+
+    // The extension was reloaded or removed: this copy no longer receives settings, so
+    // stop rather than fight the copy that replaces it.
+    if (!chrome.runtime?.id) {
+      observer.disconnect();
+      return;
+    }
+
+    const targets = new Set();
+    const cells = new Map();
     let count = 0;
 
-    const active = settings.enabled && settings.blockedBrands.length > 0;
-
-    for (const card of cards) {
-      if (!active) {
-        if (card.classList.contains(HIDDEN_CLASS)) {
-          card.classList.remove(HIDDEN_CLASS);
-          card.removeAttribute(HIDDEN_ATTR);
+    if (settings.enabled && settings.blockedBrands.length > 0) {
+      for (const card of findCards()) {
+        const blocked = isBrandBlocked(getBrand(card), settings.blockedBrands, {
+          matchVariants: settings.matchVariants
+        });
+        if (blocked) {
+          count += 1;
+          targets.add(getHideTarget(card.el));
         }
-        continue;
+
+        // A grid cell is usually one card, but a promoted seller's carousel is a single
+        // cell holding many. Only hide the cell when nothing in it should stay visible.
+        const cell = card.el.closest(GRID_CELL);
+        if (cell) {
+          cells.set(cell, (cells.get(cell) ?? true) && blocked);
+        }
       }
+      for (const [cell, allBlocked] of cells) {
+        if (allBlocked) {
+          targets.add(cell);
+        }
+      }
+    }
 
-      const brand = extractBrandFromCard(card);
-      const shouldHide = isBrandBlocked(brand, settings.blockedBrands, {
-        matchVariants: settings.matchVariants
-      });
-
-      if (shouldHide) {
-        card.classList.add(HIDDEN_CLASS);
-        card.setAttribute(HIDDEN_ATTR, "true");
-        count += 1;
-      } else if (card.classList.contains(HIDDEN_CLASS)) {
-        card.classList.remove(HIDDEN_CLASS);
-        card.removeAttribute(HIDDEN_ATTR);
+    for (const el of document.querySelectorAll(`[${HIDDEN_ATTR}]`)) {
+      if (!targets.has(el)) {
+        el.removeAttribute(HIDDEN_ATTR);
+      }
+    }
+    for (const el of targets) {
+      if (!el.hasAttribute(HIDDEN_ATTR)) {
+        el.setAttribute(HIDDEN_ATTR, "");
       }
     }
 
@@ -149,66 +117,56 @@
   }
 
   function scheduleFilter() {
-    if (scheduledFrame !== null) {
-      return;
+    if (scheduledFrame === null) {
+      scheduledFrame = window.requestAnimationFrame(() => {
+        scheduledFrame = null;
+        applyFilter();
+      });
     }
-    scheduledFrame = window.requestAnimationFrame(applyFilter);
   }
 
-  function loadSettings() {
+  /**
+   * Read settings from storage and apply them to the page.
+   */
+  function refresh(done) {
     chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
-      if (chrome.runtime.lastError) {
-        return;
+      if (!chrome.runtime.lastError) {
+        settings = {
+          enabled: typeof stored.enabled === "boolean" ? stored.enabled : true,
+          matchVariants: typeof stored.matchVariants === "boolean" ? stored.matchVariants : true,
+          blockedBrands: Array.isArray(stored.blockedBrands) ? stored.blockedBrands : []
+        };
       }
-      settings = {
-        enabled: typeof stored.enabled === "boolean" ? stored.enabled : true,
-        matchVariants: typeof stored.matchVariants === "boolean" ? stored.matchVariants : true,
-        blockedBrands: Array.isArray(stored.blockedBrands) ? stored.blockedBrands : []
-      };
-      scheduleFilter();
+      applyFilter();
+      if (done) {
+        done();
+      }
     });
   }
 
+  // Observe infinite scroll, pagination, and SPA route transitions. characterData covers
+  // React reusing a card's DOM nodes for a different item.
+  const observer = new MutationObserver(scheduleFilter);
+  observer.observe(document, { childList: true, characterData: true, subtree: true });
+
   // React to changes made in the popup (or synced from another device)
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "sync") {
-      return;
+  chrome.storage.onChanged.addListener((_changes, areaName) => {
+    if (areaName === "sync") {
+      refresh();
     }
-    if (changes.enabled) {
-      settings.enabled = Boolean(changes.enabled.newValue);
-    }
-    if (changes.matchVariants) {
-      settings.matchVariants = Boolean(changes.matchVariants.newValue);
-    }
-    if (changes.blockedBrands) {
-      settings.blockedBrands = Array.isArray(changes.blockedBrands.newValue)
-        ? changes.blockedBrands.newValue
-        : [];
-    }
-    scheduleFilter();
   });
 
-  // Answer popup requests for live hidden count on this tab
+  // Answer popup requests for this tab's hidden count and the brands on it (hidden ones
+  // included). Re-reads settings first, as the popup asks right after saving and the change
+  // event may not have arrived yet.
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message && message.type === "GET_STATS") {
-      applyFilter();
-      sendResponse({ hiddenCount });
+      refresh(() => {
+        sendResponse({ hiddenCount, brands: countBrands(findCards().map(getBrand)) });
+      });
+      return true;
     }
   });
 
-  // Observe infinite scroll, pagination, and SPA route transitions
-  const observer = new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      if (mutation.addedNodes.length > 0) {
-        scheduleFilter();
-        return;
-      }
-    }
-  });
-
-  if (document.body) {
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
-  loadSettings();
+  refresh();
 })();

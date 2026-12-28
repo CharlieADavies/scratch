@@ -1,3 +1,4 @@
-.vbf-hidden {
+/* An attribute, not a class: React overwrites className when it re-renders a card. */
+[data-vbf-hidden] {
   display: none !important;
 }

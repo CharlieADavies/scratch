@@ -14,6 +14,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   width: 340px;
@@ -199,6 +203,73 @@ body {
   text-decoration: underline;
 }
 
+/* Brands on the current page */
+.page-brand-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 184px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.page-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 10px;
+}
+
+.page-brand + .page-brand {
+  border-top: 1px solid var(--border);
+}
+
+.page-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-brand-items {
+  flex: 1;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.page-brand.is-hidden .page-brand-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.page-brand button {
+  flex-shrink: 0;
+  width: 60px;
+  padding: 3px 0;
+  border: 1px solid var(--vinted-teal);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--vinted-teal);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-brand button:hover:not(:disabled) {
+  background: var(--vinted-teal-soft);
+}
+
+.page-brand.is-hidden button {
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.page-brand button:disabled {
+  border-color: transparent;
+  background: none;
+  cursor: default;
+}
+
 .brand-list {
   list-style: none;
   margin: 0;
@@ -287,6 +358,7 @@ body {
   cursor: default;
 }
 
+.popup.disabled .page-brand-list,
 .popup.disabled .brand-list,
 .popup.disabled .presets {
   opacity: 0.55;
