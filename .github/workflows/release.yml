@@ -1,0 +1,63 @@
+name: Release Vinted Brand Filter
+
+on:
+  push:
+    branches: [vinted-ext]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test
+        run: node --test tests/matcher.test.mjs
+
+      - name: Build the zip
+        run: |
+          version=$(jq -er .version manifest.json)
+          zip="vinted-brand-filter-v$version.zip"
+          git archive --format=zip --prefix=vinted-brand-filter/ --output="$zip" HEAD manifest.json icons src
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+
+      # Relative image paths do not resolve in a release body. Pinning them to
+      # this commit keeps the pictures in old releases working.
+      - name: Write the release notes from docs/install.md
+        shell: node {0}
+        run: |
+          const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+          const { GITHUB_REPOSITORY, GITHUB_SHA } = process.env;
+          const docs = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/docs/`;
+          const relativeImage = /(\]\(|(?:src|href)=["'])(?![a-z]+:)([^)"'\s]+\.(?:png|jpe?g|gif|webp|svg))/gi;
+
+          const notes = readFileSync("docs/install.md", "utf8").replace(relativeImage, (_, before, image) => {
+            if (!existsSync(`docs/${image}`)) {
+              console.log(`::error file=docs/install.md::docs/install.md uses ${image}, but docs/${image} is not in this commit`);
+              process.exitCode = 1;
+            }
+            return before + new URL(image, docs).href;
+          });
+          writeFileSync("notes.md", notes);
+
+      # GitHub refuses GITHUB_TOKEN a release whose --target has different
+      # workflow files from main, and main does not have this one. So push the
+      # tag with git first and create the release from it, without --target.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="vinted-ext-v$VERSION-build.$GITHUB_RUN_NUMBER"
+          git push origin "HEAD:refs/tags/$tag"
+
+          # A re-run finds the tag, and maybe the release, already there.
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$ZIP" --clobber
+            gh release edit "$tag" --notes-file notes.md --draft=false
+          else
+            gh release create "$tag" "$ZIP" --verify-tag --notes-file notes.md \
+              --title "Vinted Brand Filter v$VERSION (build $GITHUB_RUN_NUMBER)"
+          fi
