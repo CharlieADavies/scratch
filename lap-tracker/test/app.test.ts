@@ -1,0 +1,210 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createApp } from "../src/app";
+import type { ClosedTrackerView, OpenTrackerView, TimeView, ValidationFailure } from "../src/schemas";
+import { openStore } from "../src/store";
+import { DAY_MS, toIso } from "../src/time";
+
+const T0 = Date.parse("2026-06-15T12:00:00.000Z");
+const SECOND = 1000;
+
+let now = T0;
+let app = createApp(openStore(":memory:"), () => now);
+
+beforeEach(() => {
+  now = T0;
+  app = createApp(openStore(":memory:"), () => now);
+});
+
+async function call<Body>(method: "GET" | "POST", path: string, payload?: unknown) {
+  const response = await app.handle(
+    new Request(`http://localhost${path}`, {
+      method,
+      ...(payload === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }),
+    }),
+  );
+  return { status: response.status, body: (await response.json()) as Body };
+}
+
+const get = <Body>(path: string) => call<Body>("GET", path);
+const post = <Body>(path: string, payload?: unknown) => call<Body>("POST", path, payload);
+
+/** Asserts a 422 and returns the paths of the reported issues. */
+async function rejected(path: string, payload?: unknown) {
+  const { status, body } = await post<ValidationFailure>(path, payload);
+  expect(status).toBe(422);
+  expect(body.error).toBe("validation_failed");
+  expect(body.issues.length).toBeGreaterThan(0);
+  return body.issues.map((issue) => issue.path);
+}
+
+async function createTracker(payload: object = { name: "Morning run" }) {
+  const { status, body } = await post<OpenTrackerView>("/trackers", payload);
+  expect(status).toBe(201);
+  return body;
+}
+
+describe("GET /time", () => {
+  test("shows the current time", async () => {
+    const { status, body } = await get<TimeView>("/time");
+    expect(status).toBe(200);
+    expect(body).toEqual({ now: "2026-06-15T12:00:00.000Z", epochMs: T0 });
+  });
+});
+
+describe("POST /trackers", () => {
+  test("starts now by default", async () => {
+    expect(await createTracker({ name: "  Morning run  " })).toEqual({
+      id: 1,
+      name: "Morning run",
+      status: "running",
+      startedAt: toIso(T0),
+      elapsedMs: 0,
+      laps: [],
+    });
+  });
+
+  test("accepts a start anywhere within one day either side of now", async () => {
+    const past = await createTracker({ name: "Earliest", startedAt: toIso(T0 - DAY_MS) });
+    expect(past).toMatchObject({ status: "running", elapsedMs: DAY_MS });
+
+    const future = await createTracker({ name: "Latest", startedAt: "2026-06-16T14:00:00+02:00" });
+    expect(future).toMatchObject({ status: "scheduled", startedAt: toIso(T0 + DAY_MS), elapsedMs: 0 });
+  });
+
+  test("rejects a start more than one day from now", async () => {
+    expect(await rejected("/trackers", { name: "Too early", startedAt: toIso(T0 - DAY_MS - 1) })).toEqual(["startedAt"]);
+    expect(await rejected("/trackers", { name: "Too late", startedAt: toIso(T0 + DAY_MS + 1) })).toEqual(["startedAt"]);
+  });
+
+  test("requires a name", async () => {
+    expect(await rejected("/trackers", {})).toEqual(["name"]);
+    expect(await rejected("/trackers", { name: "   " })).toEqual(["name"]);
+    expect(await rejected("/trackers", { name: "x".repeat(81) })).toEqual(["name"]);
+    expect(await rejected("/trackers")).toEqual(["root"]);
+  });
+
+  test("rejects malformed times and unknown fields", async () => {
+    expect(await rejected("/trackers", { name: "No offset", startedAt: "2026-06-15T12:00:00" })).toEqual(["startedAt"]);
+    expect(await rejected("/trackers", { name: "Epoch", startedAt: T0 })).toEqual(["startedAt"]);
+    expect(await rejected("/trackers", { name: "Null", startedAt: null })).toEqual(["startedAt"]);
+    expect(await rejected("/trackers", { name: "Typo", startAt: toIso(T0) })).toEqual(["root"]);
+  });
+});
+
+describe("POST /laps", () => {
+  test("adds a lap now by default, with split and total times", async () => {
+    const { id } = await createTracker();
+
+    now = T0 + 90 * SECOND;
+    await post("/laps", { trackerId: id });
+    now = T0 + 150 * SECOND;
+    const { status, body } = await post<OpenTrackerView>("/laps", { trackerId: id });
+
+    expect(status).toBe(201);
+    expect(body.laps).toEqual([
+      { number: 1, at: toIso(T0 + 90 * SECOND), splitMs: 90 * SECOND, totalMs: 90 * SECOND },
+      { number: 2, at: toIso(T0 + 150 * SECOND), splitMs: 60 * SECOND, totalMs: 150 * SECOND },
+    ]);
+  });
+
+  test("accepts any time after the last entry, however far ahead", async () => {
+    const { id } = await createTracker();
+
+    const first = await post<OpenTrackerView>("/laps", { trackerId: id, at: toIso(T0 + 1) });
+    expect(first.status).toBe(201);
+
+    const distant = await post<OpenTrackerView>("/laps", { trackerId: id, at: "9999-12-31T23:59:59.999Z" });
+    expect(distant.status).toBe(201);
+    expect(distant.body.laps).toHaveLength(2);
+  });
+
+  test("rejects a time at or before the last entry", async () => {
+    const { id } = await createTracker();
+    expect(await rejected("/laps", { trackerId: id })).toEqual(["at"]); // now === start
+    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 - SECOND) })).toEqual(["at"]);
+
+    await post("/laps", { trackerId: id, at: toIso(T0 + 10 * SECOND) });
+    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 + 10 * SECOND) })).toEqual(["at"]);
+    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 + 5 * SECOND) })).toEqual(["at"]);
+  });
+
+  test("rejects a time that cannot be written back as a four-digit-year ISO date", async () => {
+    const { id } = await createTracker();
+    expect(await rejected("/laps", { trackerId: id, at: "9999-12-31T23:59:59-01:00" })).toEqual(["at"]);
+  });
+
+  test("rejects unknown, closed and malformed tracker ids", async () => {
+    const { id } = await createTracker();
+    await post("/closures", { trackerId: id });
+
+    expect(await rejected("/laps", { trackerId: id })).toEqual(["trackerId"]);
+    expect(await rejected("/laps", { trackerId: 999 })).toEqual(["trackerId"]);
+    expect(await rejected("/laps", { trackerId: "1" })).toEqual(["trackerId"]);
+    expect(await rejected("/laps", { trackerId: 1.5 })).toEqual(["trackerId"]);
+    expect(await rejected("/laps", {})).toEqual(["trackerId"]);
+  });
+});
+
+describe("POST /closures", () => {
+  test("closes a tracker now", async () => {
+    const { id } = await createTracker();
+    now = T0 + 60 * SECOND;
+    await post("/laps", { trackerId: id });
+    now = T0 + 100 * SECOND;
+
+    const { status, body } = await post<ClosedTrackerView>("/closures", { trackerId: id });
+    expect(status).toBe(201);
+    expect(body).toEqual({
+      id,
+      name: "Morning run",
+      status: "closed",
+      startedAt: toIso(T0),
+      closedAt: toIso(T0 + 100 * SECOND),
+      durationMs: 100 * SECOND,
+      laps: [{ number: 1, at: toIso(T0 + 60 * SECOND), splitMs: 60 * SECOND, totalMs: 60 * SECOND }],
+    });
+  });
+
+  test("closes at the last entry when that lies in the future", async () => {
+    const { id } = await createTracker({ name: "Tomorrow", startedAt: toIso(T0 + DAY_MS) });
+    const { body } = await post<ClosedTrackerView>("/closures", { trackerId: id });
+    expect(body).toMatchObject({ closedAt: toIso(T0 + DAY_MS), durationMs: 0 });
+  });
+
+  test("rejects closing twice, and unknown trackers", async () => {
+    const { id } = await createTracker();
+    await post("/closures", { trackerId: id });
+    expect(await rejected("/closures", { trackerId: id })).toEqual(["trackerId"]);
+    expect(await rejected("/closures", { trackerId: 999 })).toEqual(["trackerId"]);
+  });
+});
+
+describe("GET /trackers/open and /trackers/closed", () => {
+  test("lists each tracker under its current state", async () => {
+    const run = await createTracker({ name: "Run" });
+    const swim = await createTracker({ name: "Swim", startedAt: toIso(T0 + 3600 * SECOND) });
+    now = T0 + 30 * SECOND;
+    await post("/laps", { trackerId: run.id });
+
+    const before = await get<OpenTrackerView[]>("/trackers/open");
+    expect(before.status).toBe(200);
+    expect(before.body.map(({ name, status, elapsedMs, laps }) => [name, status, elapsedMs, laps.length])).toEqual([
+      ["Swim", "scheduled", 0, 0],
+      ["Run", "running", 30 * SECOND, 1],
+    ]);
+    expect((await get<ClosedTrackerView[]>("/trackers/closed")).body).toEqual([]);
+
+    await post("/closures", { trackerId: run.id });
+
+    const open = await get<OpenTrackerView[]>("/trackers/open");
+    expect(open.body.map((tracker) => tracker.id)).toEqual([swim.id]);
+
+    const closed = await get<ClosedTrackerView[]>("/trackers/closed");
+    expect(closed.status).toBe(200);
+    expect(closed.body).toHaveLength(1);
+    expect(closed.body[0]).toMatchObject({ id: run.id, status: "closed", durationMs: 30 * SECOND });
+    expect(closed.body[0]?.laps).toHaveLength(1);
+  });
+});
