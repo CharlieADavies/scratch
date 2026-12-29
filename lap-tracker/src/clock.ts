@@ -1,6 +1,6 @@
-/** A moment on a clock's timeline, in epoch milliseconds. */
+/** Something that happens at a moment, in epoch milliseconds. */
 export interface Chime {
-  readonly kind: "marker" | "end";
+  readonly kind: "marker" | "end" | "alarm" | "reminder";
   readonly at: number;
 }
 
@@ -14,32 +14,51 @@ export interface End extends Chime {
   readonly kind: "end";
 }
 
+/** Set for a moment that has yet to come. Stands alone, on no clock. */
+export interface Alarm extends Chime {
+  readonly kind: "alarm";
+}
+
+/** An alarm that says what it is for. */
+export interface Reminder extends Chime {
+  readonly kind: "reminder";
+  readonly message: string;
+}
+
+/** The chimes that sit on a clock's timeline. */
+export type Mark = Marker | End;
+
+/** A chime once the store has given it an id. */
+export type Saved<C extends Chime> = C & { readonly id: number };
+
 export const marker = (at: number): Marker => ({ kind: "marker", at });
 export const end = (at: number): End => ({ kind: "end", at });
+export const alarm = (at: number): Alarm => ({ kind: "alarm", at });
+export const reminder = (at: number, message: string): Reminder => ({ kind: "reminder", at, message });
 
 /**
- * A named timeline of chimes. It always holds at least one, kept in time order;
- * it is closed once its last chime is an `End`.
+ * A named timeline of marks. It always holds at least one, kept in time order;
+ * it is closed once its last mark is an `End`.
  */
 export class Clock {
   constructor(
     readonly id: number,
     readonly name: string,
-    readonly marks: readonly Chime[],
+    readonly marks: readonly Mark[],
   ) {}
 
-  /** The earliest chime. */
-  beginning(): Chime {
-    return this.marks.reduce((earliest, chime) => (chime.at < earliest.at ? chime : earliest));
+  /** The earliest mark. */
+  beginning(): Mark {
+    return this.marks.reduce((earliest, mark) => (mark.at < earliest.at ? mark : earliest));
   }
 
-  /** The latest chime — an `End` if the clock is closed. */
-  end(): Chime {
-    return this.marks.reduce((latest, chime) => (chime.at >= latest.at ? chime : latest));
+  /** The latest mark — an `End` if the clock is closed. */
+  end(): Mark {
+    return this.marks.reduce((latest, mark) => (mark.at >= latest.at ? mark : latest));
   }
 
-  /** This clock with one more chime, slotted into time order. */
-  chime(chime: Chime): Clock {
-    return new Clock(this.id, this.name, [...this.marks, chime].sort((a, b) => a.at - b.at));
+  /** This clock with one more mark, slotted into time order. */
+  chime(mark: Mark): Clock {
+    return new Clock(this.id, this.name, [...this.marks, mark].sort((a, b) => a.at - b.at));
   }
 }

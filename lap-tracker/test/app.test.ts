@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createApp } from "../src/app";
-import type { ClosedTrackerView, OpenTrackerView, TimeView, ValidationFailure } from "../src/schemas";
+import type {
+  AlarmView,
+  ClosedTrackerView,
+  OpenTrackerView,
+  ReminderView,
+  TimeView,
+  ValidationFailure,
+} from "../src/schemas";
 import { openStore } from "../src/store";
 import { DAY_MS, toIso } from "../src/time";
 
@@ -235,5 +242,81 @@ describe("GET /trackers/open and /trackers/closed", () => {
     expect(closed.body).toHaveLength(1);
     expect(closed.body[0]).toMatchObject({ id: run.id, status: "closed", durationMs: 45 * SECOND });
     expect(closed.body[0]?.laps).toHaveLength(1);
+  });
+});
+
+describe("alarms", () => {
+  test("sets an alarm for a future instant", async () => {
+    const { status, body } = await post<AlarmView>("/alarms", { at: "2026-06-15T14:30:00+02:00" });
+    expect(status).toBe(201);
+    expect(body).toEqual({ id: 1, at: "2026-06-15T12:30:00.000Z" });
+  });
+
+  test("accepts the first instant after now, and nothing sooner", async () => {
+    expect((await post("/alarms", { at: toIso(T0 + 1) })).status).toBe(201);
+    expect(await rejected("/alarms", { at: toIso(T0) })).toEqual(["at"]);
+    expect(await rejected("/alarms", { at: toIso(T0 - SECOND) })).toEqual(["at"]);
+  });
+
+  test("requires a well-formed time and nothing else", async () => {
+    expect(await rejected("/alarms", {})).toEqual(["at"]);
+    expect(await rejected("/alarms")).toEqual(["root"]);
+    expect(await rejected("/alarms", { at: "tomorrow" })).toEqual(["at"]);
+    expect(await rejected("/alarms", { at: "2026-06-16T12:00:00" })).toEqual(["at"]);
+    expect(await rejected("/alarms", { at: T0 + SECOND })).toEqual(["at"]);
+    expect(await rejected("/alarms", { at: toIso(T0 + SECOND), message: "Stretch" })).toEqual(["root"]);
+  });
+
+  test("lists alarms soonest first, and keeps them once their time has passed", async () => {
+    await post("/alarms", { at: toIso(T0 + DAY_MS) });
+    await post("/alarms", { at: toIso(T0 + SECOND) });
+    now = T0 + 2 * DAY_MS;
+
+    const { status, body } = await get<AlarmView[]>("/alarms");
+    expect(status).toBe(200);
+    expect(body).toEqual([
+      { id: 2, at: toIso(T0 + SECOND) },
+      { id: 1, at: toIso(T0 + DAY_MS) },
+    ]);
+  });
+});
+
+describe("reminders", () => {
+  test("sets a reminder for a future instant", async () => {
+    const { status, body } = await post<ReminderView>("/reminders", {
+      at: toIso(T0 + 365 * DAY_MS),
+      message: "  Renew passport  ",
+    });
+    expect(status).toBe(201);
+    expect(body).toEqual({ id: 1, at: toIso(T0 + 365 * DAY_MS), message: "Renew passport" });
+  });
+
+  test("rejects times that are not in the future", async () => {
+    expect(await rejected("/reminders", { at: toIso(T0), message: "Stretch" })).toEqual(["at"]);
+    expect(await rejected("/reminders", { at: toIso(T0 - DAY_MS), message: "Stretch" })).toEqual(["at"]);
+  });
+
+  test("requires a message of sensible length", async () => {
+    const at = toIso(T0 + SECOND);
+    expect(await rejected("/reminders", { at })).toEqual(["message"]);
+    expect(await rejected("/reminders", { at, message: "   " })).toEqual(["message"]);
+    expect(await rejected("/reminders", { at, message: "x".repeat(201) })).toEqual(["message"]);
+    expect(await rejected("/reminders", { at, message: 7 })).toEqual(["message"]);
+    expect((await post("/reminders", { at, message: "x".repeat(200) })).status).toBe(201);
+    expect(await rejected("/reminders", { message: "Stretch" })).toEqual(["at"]);
+    expect(await rejected("/reminders", { at, message: "Stretch", trackerId: 1 })).toEqual(["root"]);
+  });
+
+  test("lists reminders soonest first, apart from alarms and trackers", async () => {
+    await createTracker();
+    await post("/alarms", { at: toIso(T0 + SECOND) });
+    await post("/reminders", { at: toIso(T0 + DAY_MS), message: "Later" });
+    await post("/reminders", { at: toIso(T0 + SECOND), message: "Sooner" });
+
+    const reminders = await get<ReminderView[]>("/reminders");
+    expect(reminders.status).toBe(200);
+    expect(reminders.body.map((reminder) => reminder.message)).toEqual(["Sooner", "Later"]);
+    expect((await get<AlarmView[]>("/alarms")).body).toHaveLength(1);
+    expect((await get<OpenTrackerView[]>("/trackers/open")).body).toHaveLength(1);
   });
 });

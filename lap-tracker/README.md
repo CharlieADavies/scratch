@@ -1,6 +1,7 @@
 # Lap tracker
 
-A small Bun + Elysia + SQLite JSON API: the current time, plus named trackers you can add laps to and close.
+A small Bun + Elysia + SQLite JSON API: the current time, named trackers you can add laps to and
+close, and alarms and reminders set for a future time.
 
 ```sh
 bun install
@@ -21,6 +22,10 @@ bun run typecheck
 | `POST /trackers` | `{ name, startedAt? }` | `201` the open tracker |
 | `POST /laps` | `{ trackerId, at? }` | `201` the open tracker, with the new lap |
 | `POST /closures` | `{ trackerId, at? }` | `201` the closed tracker |
+| `GET /alarms` | | `200` every alarm, soonest first |
+| `POST /alarms` | `{ at }` | `201` the alarm, `{ id, at }` |
+| `GET /reminders` | | `200` every reminder, soonest first |
+| `POST /reminders` | `{ at, message }` | `201` the reminder, `{ id, at, message }` |
 
 Times are sent as ISO 8601 with an offset (`2026-01-31T09:30:00Z`, `…+02:00`) and returned in UTC.
 Optional fields are omitted, never `null`.
@@ -50,31 +55,40 @@ that passes validation always gets a `2xx`; one that fails gets a `422`:
 - `at` on a lap — defaults to now; may be any instant. A lap can land between existing entries, or
   before the start, in which case it becomes the new start.
 - `at` on a closure — defaults to now; must be strictly after every entry.
+- `at` on an alarm or reminder — required; must be strictly after now.
+- `message` — required, 1–200 characters after trimming.
 - Unknown fields are rejected, so a typo like `startAt` can't silently fall back to "now".
 
 ## Model
 
 ```ts
-interface Chime { kind: "marker" | "end"; at: number }
-interface Marker extends Chime { kind: "marker" }  // may be placed at any instant
-interface End extends Chime { kind: "end" }        // strictly later than everything before it
+interface Chime { kind: "marker" | "end" | "alarm" | "reminder"; at: number }
+interface Marker extends Chime { kind: "marker" }      // may be placed at any instant
+interface End extends Chime { kind: "end" }            // strictly later than everything before it
+interface Alarm extends Chime { kind: "alarm" }        // set for a future instant
+interface Reminder extends Chime { kind: "reminder"; message: string }  // likewise, with what it is for
+
+type Mark = Marker | End       // the chimes that sit on a clock
 
 class Clock {
   id; name
-  marks: readonly Chime[]      // never empty, in time order
-  beginning(): Chime           // earliest
-  end(): Chime                 // latest — an End once the clock is closed
-  chime(chime: Chime): Clock   // a new Clock with the chime slotted in
+  marks: readonly Mark[]       // never empty, in time order
+  beginning(): Mark            // earliest
+  end(): Mark                  // latest — an End once the clock is closed
+  chime(mark: Mark): Clock     // a new Clock with the mark slotted in
 }
 ```
 
 A tracker is a `Clock`: creating one records its first `Marker`, each lap adds another, and closing
 adds the `End`. The API's `startedAt`, `laps` and `closedAt` are all read off `marks`.
 
+Alarms and reminders are chimes that stand alone, on no clock. They are only recorded: nothing fires
+when their time arrives, and they stay listed afterwards.
+
 ## Layout
 
 - `src/clock.ts` — the domain model above
 - `src/schemas.ts` — request schemas (validation) and response schemas (the API's types)
-- `src/store.ts` — SQLite persistence; `clocks` and `chimes` tables, no nullable columns
-- `src/views.ts` — clocks → response shapes
+- `src/store.ts` — SQLite persistence; `clocks`, `chimes`, `alarms` and `reminders` tables, no nullable columns
+- `src/views.ts` — clocks and chimes → response shapes
 - `src/app.ts` — routes

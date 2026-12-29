@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { end, marker } from "./clock";
+import { alarm, end, marker, reminder } from "./clock";
 import type { Store } from "./store";
 import { DAY_MS, type TimeSource, toIso } from "./time";
 
@@ -7,12 +7,13 @@ import { DAY_MS, type TimeSource, toIso } from "./time";
 //
 // Request schemas check everything a request can get wrong — shape, time
 // rules, and whether the tracker it names exists and is open — and resolve
-// to the clock and chime the store can then record unconditionally. A request that parses
-// therefore always succeeds. Validation is synchronous and runs in the same
+// to the chime (and clock, if it belongs on one) the store can then record
+// unconditionally. A request that parses therefore always succeeds. Validation is synchronous and runs in the same
 // tick as the handler, so what a schema saw in the database still holds
 // when the write happens.
 
 export const NAME_MAX_LENGTH = 80;
+export const MESSAGE_MAX_LENGTH = 200;
 
 // Instants outside these bounds have no four-digit-year ISO 8601 form to send back.
 const MIN_INSTANT = Date.parse("0000-01-01T00:00:00.000Z");
@@ -77,7 +78,28 @@ export function requestSchemas(store: Store, time: TimeSource) {
       return z.NEVER;
     });
 
-  return { createTracker, addLap, closeTracker };
+  /** An instant that has yet to come. */
+  const future = instant.transform((at, ctx) => {
+    const now = time();
+    if (at > now) return at;
+    ctx.issues.push({ code: "custom", message: `Must be in the future (now is ${toIso(now)})`, input: at });
+    return z.NEVER;
+  });
+
+  const setAlarm = z.strictObject({ at: future }).transform(({ at }) => alarm(at));
+
+  const setReminder = z
+    .strictObject({
+      at: future,
+      message: z
+        .string()
+        .trim()
+        .min(1, "Message must not be empty")
+        .max(MESSAGE_MAX_LENGTH, `Message must be at most ${MESSAGE_MAX_LENGTH} characters`),
+    })
+    .transform(({ at, message }) => reminder(at, message));
+
+  return { createTracker, addLap, closeTracker, setAlarm, setReminder };
 }
 
 // ───────────────────────────── Responses ─────────────────────────────
@@ -113,6 +135,10 @@ export const closedTrackerView = trackerView.extend({
   durationMs: duration,
 });
 
+export const alarmView = z.object({ id: z.int().positive(), at: isoInstant });
+
+export const reminderView = alarmView.extend({ message: z.string() });
+
 export const timeView = z.object({ now: isoInstant, epochMs: z.int() });
 
 export const validationFailure = z.object({
@@ -123,5 +149,7 @@ export const validationFailure = z.object({
 export type LapView = z.infer<typeof lapView>;
 export type OpenTrackerView = z.infer<typeof openTrackerView>;
 export type ClosedTrackerView = z.infer<typeof closedTrackerView>;
+export type AlarmView = z.infer<typeof alarmView>;
+export type ReminderView = z.infer<typeof reminderView>;
 export type TimeView = z.infer<typeof timeView>;
 export type ValidationFailure = z.infer<typeof validationFailure>;
