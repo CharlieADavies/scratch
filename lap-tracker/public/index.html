@@ -187,7 +187,7 @@
         const close = h("button", { className: "quiet", type: "button" }, "Close");
         close.onclick = () =>
           attempt(error, async () => {
-            await api("POST", "/closures", { trackerId: tracker.id });
+            await api("POST", "/closures", { trackerId: tracker.id, ...optionalInstant("at", at) });
             await refresh();
           });
 
@@ -202,7 +202,7 @@
           ),
           h("p", { className: "muted" }, `Start: ${formatInstant(tracker.startedAt)}`),
           ...(tracker.laps.length > 0 ? [lapTable(tracker.laps)] : []),
-          h("div", { className: "row" }, h("label", { className: "grow" }, "Lap time (blank = now)", at), lap, close),
+          h("div", { className: "row" }, h("label", { className: "grow" }, "Lap or close time (blank = now)", at), lap, close),
           error,
         );
         card.dataset.started = String(Date.parse(tracker.startedAt));

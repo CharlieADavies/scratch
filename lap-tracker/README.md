@@ -20,7 +20,7 @@ bun run typecheck
 | `GET /trackers/closed` | | `200` closed trackers, most recently closed first |
 | `POST /trackers` | `{ name, startedAt? }` | `201` the open tracker |
 | `POST /laps` | `{ trackerId, at? }` | `201` the open tracker, with the new lap |
-| `POST /closures` | `{ trackerId }` | `201` the closed tracker |
+| `POST /closures` | `{ trackerId, at? }` | `201` the closed tracker |
 
 Times are sent as ISO 8601 with an offset (`2026-01-31T09:30:00Z`, `…+02:00`) and returned in UTC.
 Optional fields are omitted, never `null`.
@@ -47,16 +47,35 @@ that passes validation always gets a `2xx`; one that fails gets a `422`:
 - `name` — required, 1–80 characters after trimming.
 - `startedAt` — defaults to now; must be within one day of now, either way.
 - `trackerId` — must name an existing, open tracker.
-- `at` — defaults to now; must be strictly after the tracker's last entry (its latest lap, or its
-  start if it has none).
+- `at` on a lap — defaults to now; may be any instant. A lap can land between existing entries, or
+  before the start, in which case it becomes the new start.
+- `at` on a closure — defaults to now; must be strictly after every entry.
 - Unknown fields are rejected, so a typo like `startAt` can't silently fall back to "now".
 
-Closing takes no time: a tracker closes now, or at its last entry if that lies in the future.
+## Model
+
+```ts
+interface Chime { kind: "marker" | "end"; at: number }
+interface Marker extends Chime { kind: "marker" }  // may be placed at any instant
+interface End extends Chime { kind: "end" }        // strictly later than everything before it
+
+class Clock {
+  id; name
+  marks: readonly Chime[]      // never empty, in time order
+  beginning(): Chime           // earliest
+  end(): Chime                 // latest — an End once the clock is closed
+  chime(chime: Chime): Clock   // a new Clock with the chime slotted in
+}
+```
+
+A tracker is a `Clock`: creating one records its first `Marker`, each lap adds another, and closing
+adds the `End`. The API's `startedAt`, `laps` and `closedAt` are all read off `marks`.
 
 ## Layout
 
+- `src/clock.ts` — the domain model above
 - `src/schemas.ts` — request schemas (validation) and response schemas (the API's types)
-- `src/store.ts` — SQLite persistence; three tables, no nullable columns
-- `src/views.ts` — stored trackers → response shapes
+- `src/store.ts` — SQLite persistence; `clocks` and `chimes` tables, no nullable columns
+- `src/views.ts` — clocks → response shapes
 - `src/app.ts` — routes
 - `public/index.html` — the UI

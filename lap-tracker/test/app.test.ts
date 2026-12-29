@@ -120,14 +120,28 @@ describe("POST /laps", () => {
     expect(distant.body.laps).toHaveLength(2);
   });
 
-  test("rejects a time at or before the last entry", async () => {
+  test("slots a lap in anywhere: between entries, on top of one, or before the start", async () => {
     const { id } = await createTracker();
-    expect(await rejected("/laps", { trackerId: id })).toEqual(["at"]); // now === start
-    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 - SECOND) })).toEqual(["at"]);
-
+    await post("/laps", { trackerId: id, at: toIso(T0 + 30 * SECOND) });
     await post("/laps", { trackerId: id, at: toIso(T0 + 10 * SECOND) });
-    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 + 10 * SECOND) })).toEqual(["at"]);
-    expect(await rejected("/laps", { trackerId: id, at: toIso(T0 + 5 * SECOND) })).toEqual(["at"]);
+    await post("/laps", { trackerId: id, at: toIso(T0 + 10 * SECOND) });
+
+    const between = await post<OpenTrackerView>("/laps", { trackerId: id }); // now === start
+    expect(between.status).toBe(201);
+    expect(between.body.startedAt).toBe(toIso(T0));
+    expect(between.body.laps.map((lap) => [lap.number, lap.splitMs, lap.totalMs])).toEqual([
+      [1, 0, 0],
+      [2, 10 * SECOND, 10 * SECOND],
+      [3, 0, 10 * SECOND],
+      [4, 20 * SECOND, 30 * SECOND],
+    ]);
+
+    // An earlier marker becomes the new beginning; the old start is then the first lap.
+    const earlier = await post<OpenTrackerView>("/laps", { trackerId: id, at: toIso(T0 - 5 * SECOND) });
+    expect(earlier.status).toBe(201);
+    expect(earlier.body).toMatchObject({ startedAt: toIso(T0 - 5 * SECOND), elapsedMs: 5 * SECOND });
+    expect(earlier.body.laps[0]).toEqual({ number: 1, at: toIso(T0), splitMs: 5 * SECOND, totalMs: 5 * SECOND });
+    expect(earlier.body.laps).toHaveLength(5);
   });
 
   test("rejects a time that cannot be written back as a four-digit-year ISO date", async () => {
@@ -137,6 +151,7 @@ describe("POST /laps", () => {
 
   test("rejects unknown, closed and malformed tracker ids", async () => {
     const { id } = await createTracker();
+    now = T0 + SECOND;
     await post("/closures", { trackerId: id });
 
     expect(await rejected("/laps", { trackerId: id })).toEqual(["trackerId"]);
@@ -167,14 +182,27 @@ describe("POST /closures", () => {
     });
   });
 
-  test("closes at the last entry when that lies in the future", async () => {
-    const { id } = await createTracker({ name: "Tomorrow", startedAt: toIso(T0 + DAY_MS) });
-    const { body } = await post<ClosedTrackerView>("/closures", { trackerId: id });
-    expect(body).toMatchObject({ closedAt: toIso(T0 + DAY_MS), durationMs: 0 });
+  test("closes at a given time strictly after the last entry", async () => {
+    const { id } = await createTracker();
+    await post("/laps", { trackerId: id, at: toIso(T0 + 60 * SECOND) });
+
+    expect(await rejected("/closures", { trackerId: id })).toEqual(["at"]); // now is before the last lap
+    expect(await rejected("/closures", { trackerId: id, at: toIso(T0 + 60 * SECOND) })).toEqual(["at"]);
+
+    const { status, body } = await post<ClosedTrackerView>("/closures", { trackerId: id, at: toIso(T0 + 60 * SECOND + 1) });
+    expect(status).toBe(201);
+    expect(body).toMatchObject({ closedAt: toIso(T0 + 60 * SECOND + 1), durationMs: 60 * SECOND + 1 });
+    expect(body.laps).toHaveLength(1);
+  });
+
+  test("cannot close a tracker at the very instant it began", async () => {
+    const { id } = await createTracker();
+    expect(await rejected("/closures", { trackerId: id })).toEqual(["at"]);
   });
 
   test("rejects closing twice, and unknown trackers", async () => {
     const { id } = await createTracker();
+    now = T0 + SECOND;
     await post("/closures", { trackerId: id });
     expect(await rejected("/closures", { trackerId: id })).toEqual(["trackerId"]);
     expect(await rejected("/closures", { trackerId: 999 })).toEqual(["trackerId"]);
@@ -196,6 +224,7 @@ describe("GET /trackers/open and /trackers/closed", () => {
     ]);
     expect((await get<ClosedTrackerView[]>("/trackers/closed")).body).toEqual([]);
 
+    now = T0 + 45 * SECOND;
     await post("/closures", { trackerId: run.id });
 
     const open = await get<OpenTrackerView[]>("/trackers/open");
@@ -204,7 +233,7 @@ describe("GET /trackers/open and /trackers/closed", () => {
     const closed = await get<ClosedTrackerView[]>("/trackers/closed");
     expect(closed.status).toBe(200);
     expect(closed.body).toHaveLength(1);
-    expect(closed.body[0]).toMatchObject({ id: run.id, status: "closed", durationMs: 30 * SECOND });
+    expect(closed.body[0]).toMatchObject({ id: run.id, status: "closed", durationMs: 45 * SECOND });
     expect(closed.body[0]?.laps).toHaveLength(1);
   });
 });

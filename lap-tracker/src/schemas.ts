@@ -1,12 +1,13 @@
 import { z } from "zod";
-import type { OpenTracker, Store } from "./store";
-import { type Clock, DAY_MS, toIso } from "./time";
+import { end, marker } from "./clock";
+import type { Store } from "./store";
+import { DAY_MS, type TimeSource, toIso } from "./time";
 
 // ───────────────────────────── Requests ─────────────────────────────
 //
 // Request schemas check everything a request can get wrong — shape, time
 // rules, and whether the tracker it names exists and is open — and resolve
-// to a command the store can execute unconditionally. A request that parses
+// to the clock and chime the store can then record unconditionally. A request that parses
 // therefore always succeeds. Validation is synchronous and runs in the same
 // tick as the handler, so what a schema saw in the database still holds
 // when the write happens.
@@ -23,17 +24,14 @@ const instant = z.iso
   .transform((text) => Date.parse(text))
   .refine((ms) => ms >= MIN_INSTANT && ms <= MAX_INSTANT, "Must fall within the years 0000–9999 (UTC)");
 
-/** The latest point on a tracker's timeline: its last lap, or its start if it has none. */
-const lastEntryAt = (tracker: OpenTracker) => Math.max(tracker.startedAt, ...tracker.lapTimes);
-
-export function requestSchemas(store: Store, clock: Clock) {
-  /** A tracker id, resolved to the open tracker it names. */
-  const openTracker = z
+export function requestSchemas(store: Store, time: TimeSource) {
+  /** A tracker id, resolved to the open clock it names. */
+  const openClock = z
     .int()
     .positive()
     .transform((id, ctx) => {
-      const [tracker] = store.findOpen(id);
-      if (tracker) return tracker;
+      const [clock] = store.findOpen(id);
+      if (clock) return clock;
       ctx.issues.push({ code: "custom", message: `No open tracker with id ${id}`, input: id });
       return z.NEVER;
     });
@@ -48,9 +46,9 @@ export function requestSchemas(store: Store, clock: Clock) {
       startedAt: instant.optional(),
     })
     .transform((input, ctx) => {
-      const now = clock();
+      const now = time();
       const { name, startedAt = now } = input;
-      if (Math.abs(startedAt - now) <= DAY_MS) return { name, startedAt };
+      if (Math.abs(startedAt - now) <= DAY_MS) return { name, beginning: marker(startedAt) };
       ctx.issues.push({
         code: "custom",
         path: ["startedAt"],
@@ -60,24 +58,24 @@ export function requestSchemas(store: Store, clock: Clock) {
       return z.NEVER;
     });
 
+  // A marker may land anywhere on the timeline: between existing chimes, or before the beginning.
   const addLap = z
-    .strictObject({ trackerId: openTracker, at: instant.optional() })
-    .transform(({ trackerId: tracker, at = clock() }, ctx) => {
-      const lastEntry = lastEntryAt(tracker);
-      if (at > lastEntry) return { tracker, at };
+    .strictObject({ trackerId: openClock, at: instant.optional() })
+    .transform(({ trackerId: clock, at = time() }) => ({ clock, chime: marker(at) }));
+
+  const closeTracker = z
+    .strictObject({ trackerId: openClock, at: instant.optional() })
+    .transform(({ trackerId: clock, at = time() }, ctx) => {
+      const latest = clock.end().at;
+      if (at > latest) return { clock, chime: end(at) };
       ctx.issues.push({
         code: "custom",
         path: ["at"],
-        message: `Must be after the tracker's last entry (${toIso(lastEntry)})`,
+        message: `Must be after the tracker's last entry (${toIso(latest)})`,
         input: at,
       });
       return z.NEVER;
     });
-
-  // Closes now — or at the last entry, if that lies in the future — so a timeline never runs backwards.
-  const closeTracker = z
-    .strictObject({ trackerId: openTracker })
-    .transform(({ trackerId: tracker }) => ({ tracker, closedAt: Math.max(clock(), lastEntryAt(tracker)) }));
 
   return { createTracker, addLap, closeTracker };
 }
@@ -90,7 +88,7 @@ const duration = z.int().nonnegative();
 const lapView = z.object({
   number: z.int().positive(),
   at: isoInstant,
-  /** Time since the previous entry. */
+  /** Time since the previous entry; zero when two entries share an instant. */
   splitMs: duration,
   /** Time since the tracker started. */
   totalMs: duration,

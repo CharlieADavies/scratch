@@ -8,19 +8,19 @@ import {
   type ValidationFailure,
 } from "./schemas";
 import type { Store } from "./store";
-import type { Clock } from "./time";
+import type { TimeSource } from "./time";
 import { toClosedTrackerView, toOpenTrackerView, toTimeView } from "./views";
 
 const INDEX_HTML = `${import.meta.dir}/../public/index.html`;
 
-export function createApp(store: Store, clock: Clock) {
-  const request = requestSchemas(store, clock);
+export function createApp(store: Store, time: TimeSource) {
+  const request = requestSchemas(store, time);
 
   return new Elysia()
     .onError(({ code, error, status }) => {
       if (code !== "VALIDATION") return;
-      // `error.all` re-runs the schema. Should the clock have ticked past a time rule's boundary
-      // in between, the re-run finds nothing, so fall back to the issue that rejected the request.
+      // `error.all` re-runs the schema. Should time have moved past a rule's boundary in between,
+      // the re-run finds nothing, so fall back to the issue that rejected the request.
       const issues = error.all.map(({ path, message }) => ({ path, message }));
       const rejection = { path: "root", message: error.valueError?.message ?? "Invalid request" };
       return status(422, {
@@ -31,9 +31,9 @@ export function createApp(store: Store, clock: Clock) {
 
     .get("/", () => Bun.file(INDEX_HTML))
 
-    .get("/time", () => toTimeView(clock()), { response: timeView })
+    .get("/time", () => toTimeView(time()), { response: timeView })
 
-    .get("/trackers/open", () => store.listOpen().map((tracker) => toOpenTrackerView(tracker, clock())), {
+    .get("/trackers/open", () => store.listOpen().map((clock) => toOpenTrackerView(clock, time())), {
       response: z.array(openTrackerView),
     })
 
@@ -43,18 +43,19 @@ export function createApp(store: Store, clock: Clock) {
 
     .post(
       "/trackers",
-      ({ body, status }) => status(201, toOpenTrackerView(store.create(body.name, body.startedAt), clock())),
+      ({ body, status }) => status(201, toOpenTrackerView(store.create(body.name, body.beginning), time())),
       { body: request.createTracker, response: { 201: openTrackerView } },
     )
 
     .post(
       "/laps",
-      ({ body, status }) => status(201, toOpenTrackerView(store.addLap(body.tracker, body.at), clock())),
+      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
       { body: request.addLap, response: { 201: openTrackerView } },
     )
 
-    .post("/closures", ({ body, status }) => status(201, toClosedTrackerView(store.close(body.tracker, body.closedAt))), {
-      body: request.closeTracker,
-      response: { 201: closedTrackerView },
-    });
+    .post(
+      "/closures",
+      ({ body, status }) => status(201, toClosedTrackerView(store.chime(body.clock, body.chime))),
+      { body: request.closeTracker, response: { 201: closedTrackerView } },
+    );
 }
