@@ -1,0 +1,31 @@
+---
+import When from "./When.astro";
+---
+
+<template id="timepiece">
+  <article>
+    <div class="title">
+      <h2 data-name></h2>
+      <span class="status" data-status></span>
+    </div>
+    <p class="reading" data-reading></p>
+    <p class="lap" data-lap></p>
+
+    <form>
+      <button class="primary" value="lap">Lap</button>
+      <button value="end">End</button>
+      <details>
+        <summary>At another time</summary>
+        <When legend="Lap or end" minutes={[[0, "Now"], [-1, "1 min ago"], [-5, "5 min ago"], [-10, "10 min ago"]]} />
+      </details>
+      <p class="issue" role="alert"></p>
+    </form>
+
+    <table>
+      <thead>
+        <tr><th scope="col">Mark</th><th scope="col">Split</th><th scope="col">Elapsed</th><th scope="col">Time</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </article>
+</template>

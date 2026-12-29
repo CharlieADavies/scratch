@@ -1,0 +1,25 @@
+{
+  "name": "lap-tracker-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "astro build && playwright test",
+    "typecheck": "astro check",
+    "deploy": "node scripts/deploy-gh-pages.mjs"
+  },
+  "dependencies": {
+    "@elysiajs/eden": "^1.4.9",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "astro": "^7.5.4",
+    "elysia": "1.4.34",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@playwright/test": "1.63.0",
+    "typescript": "^6"
+  }
+}

@@ -1,0 +1,22 @@
+---
+/**
+ * A row of options to tap, the first one chosen to begin with. What is in the slot comes into view
+ * with one more option, `other`, for when none of them fit.
+ */
+type Props = { legend: string; name: string; options: (readonly [value: string | number, label: string])[]; other: string };
+
+const { legend, name, options, other } = Astro.props;
+---
+
+<fieldset class="choice">
+  <legend>{legend}</legend>
+  {
+    [...options, ["other", other] as const].map(([value, label], index) => (
+      <label>
+        <input type="radio" name={name} value={value} checked={index === 0} autocomplete="off" />
+        {label}
+      </label>
+    ))
+  }
+  <div class="other"><slot /></div>
+</fieldset>

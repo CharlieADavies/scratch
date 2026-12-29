@@ -1,0 +1,60 @@
+---
+import AddForms from "../components/AddForms.astro";
+import TimepieceTemplate from "../components/TimepieceTemplate.astro";
+import "../styles/global.css";
+
+const scopes = [
+  ["active", "Active"],
+  ["scheduled", "Scheduled"],
+  ["running", "Running"],
+  ["closed", "Closed"],
+  ["all", "All"],
+] as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Stopwatches with laps, alarms and reminders, kept in this browser." />
+    <title>Lap tracker</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23d1480f' stroke-width='3' stroke-linecap='round'%3E%3Ccircle cx='16' cy='18' r='11'/%3E%3Cpath d='M16 18v-6M13 2h6'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header>
+      <h1>Lap tracker</h1>
+      <time id="clock">&nbsp;</time>
+      <p id="date">&nbsp;</p>
+    </header>
+
+    <section class="add" aria-label="Add">
+      <AddForms />
+    </section>
+
+    <main>
+      <fieldset id="scopes">
+        <legend class="unseen">Show timepieces</legend>
+        {
+          scopes.map(([scope, label]) => (
+            <label>
+              <input type="radio" name="scope" value={scope} checked={scope === "active"} autocomplete="off" />
+              {label}
+            </label>
+          ))
+        }
+      </fieldset>
+      <p id="failure" role="alert" hidden></p>
+      <p id="empty" hidden>Nothing to show here yet.</p>
+      <div id="timepieces"></div>
+    </main>
+
+    <TimepieceTemplate />
+    <script>
+      import "../client/main";
+    </script>
+  </body>
+</html>

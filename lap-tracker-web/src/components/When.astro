@@ -1,0 +1,19 @@
+---
+import Choice from "./Choice.astro";
+
+/** Picks an instant: some minutes from now (or ago, if negative), or a date and time. Read by `Fields.time`. */
+type Props = { legend: string; minutes: (readonly [minutes: number, label: string])[] };
+
+const { legend, minutes } = Astro.props;
+const twoDigits = (count: number) => Array.from({ length: count }, (_, value) => String(value).padStart(2, "0"));
+---
+
+<Choice legend={legend} name="minutes" options={minutes} other="Pick a time">
+  <input name="date" type="date" aria-label="Date" autocomplete="off" />
+  <select name="hour" aria-label="Hour" autocomplete="off">
+    {twoDigits(24).map((hour) => <option value={hour}>{hour}</option>)}
+  </select>
+  <select name="minute" aria-label="Minute" autocomplete="off">
+    {twoDigits(60).map((minute) => <option value={minute}>{minute}</option>)}
+  </select>
+</Choice>
