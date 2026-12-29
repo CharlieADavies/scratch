@@ -7,8 +7,8 @@ import { DAY_MS, type TimeSource, toIso } from "./time";
 //
 // Request schemas check everything a request can get wrong — shape, time
 // rules, and whether the tracker it names exists and is open — and resolve
-// to the chime (and clock, if it belongs on one) the store can then record
-// unconditionally. A request that parses therefore always succeeds. Validation is synchronous and runs in the same
+// to the clock and chime the store can then record unconditionally. A
+// request that parses therefore always succeeds. Validation is synchronous and runs in the same
 // tick as the handler, so what a schema saw in the database still holds
 // when the write happens.
 
@@ -72,7 +72,7 @@ export function requestSchemas(store: Store, time: TimeSource) {
       ctx.issues.push({
         code: "custom",
         path: ["at"],
-        message: `Must be after the tracker's last entry (${toIso(latest)})`,
+        message: `Must be after the tracker's latest lap, alarm or reminder (${toIso(latest)})`,
         input: at,
       });
       return z.NEVER;
@@ -86,10 +86,13 @@ export function requestSchemas(store: Store, time: TimeSource) {
     return z.NEVER;
   });
 
-  const setAlarm = z.strictObject({ at: future }).transform(({ at }) => alarm(at));
+  const setAlarm = z
+    .strictObject({ trackerId: openClock, at: future })
+    .transform(({ trackerId: clock, at }) => ({ clock, chime: alarm(at) }));
 
   const setReminder = z
     .strictObject({
+      trackerId: openClock,
       at: future,
       message: z
         .string()
@@ -97,7 +100,7 @@ export function requestSchemas(store: Store, time: TimeSource) {
         .min(1, "Message must not be empty")
         .max(MESSAGE_MAX_LENGTH, `Message must be at most ${MESSAGE_MAX_LENGTH} characters`),
     })
-    .transform(({ at, message }) => reminder(at, message));
+    .transform(({ trackerId: clock, at, message }) => ({ clock, chime: reminder(at, message) }));
 
   return { createTracker, addLap, closeTracker, setAlarm, setReminder };
 }
@@ -116,11 +119,17 @@ const lapView = z.object({
   totalMs: duration,
 });
 
+const alarmView = z.object({ at: isoInstant });
+
+const reminderView = z.object({ at: isoInstant, message: z.string() });
+
 const trackerView = z.object({
   id: z.int().positive(),
   name: z.string(),
   startedAt: isoInstant,
   laps: z.array(lapView),
+  alarms: z.array(alarmView),
+  reminders: z.array(reminderView),
 });
 
 export const openTrackerView = trackerView.extend({
@@ -134,10 +143,6 @@ export const closedTrackerView = trackerView.extend({
   closedAt: isoInstant,
   durationMs: duration,
 });
-
-export const alarmView = z.object({ id: z.int().positive(), at: isoInstant });
-
-export const reminderView = alarmView.extend({ message: z.string() });
 
 export const timeView = z.object({ now: isoInstant, epochMs: z.int() });
 

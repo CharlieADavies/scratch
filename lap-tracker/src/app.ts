@@ -1,17 +1,15 @@
 import { Elysia } from "elysia";
 import { z } from "zod";
 import {
-  alarmView,
   closedTrackerView,
   openTrackerView,
-  reminderView,
   requestSchemas,
   timeView,
   type ValidationFailure,
 } from "./schemas";
 import type { Store } from "./store";
 import type { TimeSource } from "./time";
-import { toAlarmView, toClosedTrackerView, toOpenTrackerView, toReminderView, toTimeView } from "./views";
+import { toClosedTrackerView, toOpenTrackerView, toTimeView } from "./views";
 
 export function createApp(store: Store, time: TimeSource) {
   const request = requestSchemas(store, time);
@@ -57,17 +55,15 @@ export function createApp(store: Store, time: TimeSource) {
       { body: request.closeTracker, response: { 201: closedTrackerView } },
     )
 
-    .get("/alarms", () => store.listAlarms().map(toAlarmView), { response: z.array(alarmView) })
+    .post(
+      "/alarms",
+      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
+      { body: request.setAlarm, response: { 201: openTrackerView } },
+    )
 
-    .post("/alarms", ({ body, status }) => status(201, toAlarmView(store.setAlarm(body))), {
-      body: request.setAlarm,
-      response: { 201: alarmView },
-    })
-
-    .get("/reminders", () => store.listReminders().map(toReminderView), { response: z.array(reminderView) })
-
-    .post("/reminders", ({ body, status }) => status(201, toReminderView(store.setReminder(body))), {
-      body: request.setReminder,
-      response: { 201: reminderView },
-    });
+    .post(
+      "/reminders",
+      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
+      { body: request.setReminder, response: { 201: openTrackerView } },
+    );
 }

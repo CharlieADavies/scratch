@@ -1,11 +1,11 @@
-import type { Alarm, Clock, Reminder, Saved } from "./clock";
+import { type Clock, isAlarm, isMarker, isReminder } from "./clock";
 import type { AlarmView, ClosedTrackerView, LapView, OpenTrackerView, ReminderView, TimeView } from "./schemas";
 import { toIso } from "./time";
 
 /** Every marker after the beginning is a lap. */
 const lapViews = (clock: Clock): LapView[] => {
   const startedAt = clock.beginning().at;
-  const markers = clock.marks.filter((chime) => chime.kind === "marker");
+  const markers = clock.marks.filter(isMarker);
   return markers.slice(1).map((lap, index) => ({
     number: index + 1,
     at: toIso(lap.at),
@@ -14,11 +14,12 @@ const lapViews = (clock: Clock): LapView[] => {
   }));
 };
 
+const alarmViews = (clock: Clock): AlarmView[] => clock.marks.filter(isAlarm).map(({ at }) => ({ at: toIso(at) }));
+
+const reminderViews = (clock: Clock): ReminderView[] =>
+  clock.marks.filter(isReminder).map(({ at, message }) => ({ at: toIso(at), message }));
+
 export const toTimeView = (now: number): TimeView => ({ now: toIso(now), epochMs: now });
-
-export const toAlarmView = ({ id, at }: Saved<Alarm>): AlarmView => ({ id, at: toIso(at) });
-
-export const toReminderView = ({ id, at, message }: Saved<Reminder>): ReminderView => ({ id, at: toIso(at), message });
 
 export const toOpenTrackerView = (clock: Clock, now: number): OpenTrackerView => {
   const startedAt = clock.beginning().at;
@@ -29,6 +30,8 @@ export const toOpenTrackerView = (clock: Clock, now: number): OpenTrackerView =>
     startedAt: toIso(startedAt),
     elapsedMs: Math.max(0, now - startedAt),
     laps: lapViews(clock),
+    alarms: alarmViews(clock),
+    reminders: reminderViews(clock),
   };
 };
 
@@ -43,5 +46,7 @@ export const toClosedTrackerView = (clock: Clock): ClosedTrackerView => {
     closedAt: toIso(closedAt),
     durationMs: closedAt - startedAt,
     laps: lapViews(clock),
+    alarms: alarmViews(clock),
+    reminders: reminderViews(clock),
   };
 };
