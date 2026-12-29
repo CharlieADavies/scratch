@@ -1,0 +1,17 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    // Mirrored by the aliases in astro.config.ts. lap-tracker's source is compiled as part of this
+    // app, so its packages resolve here, and `bun:sqlite` is the stand-in that runs in a worker.
+    "paths": {
+      "@lap-tracker/*": ["../lap-tracker/src/*"],
+      "bun:sqlite": ["./src/worker/bun-sqlite.ts"],
+      "elysia": ["./node_modules/elysia"],
+      "zod": ["./node_modules/zod"]
+    }
+  },
+  "include": [".astro/types.d.ts", "src", "test", "*.ts"]
+}

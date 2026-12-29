@@ -1,0 +1,14 @@
+---
+import type { HTMLAttributes } from "astro/types";
+
+/** A labelled input, with room for what the API says is wrong with it. `name` is the request field it fills. */
+type Props = { label: string; hint?: string } & HTMLAttributes<"input"> & { name: string };
+
+const { label, hint, name, ...input } = Astro.props;
+---
+
+<label class="field">
+  <span>{label} {hint && <small>{hint}</small>}</span>
+  <input name={name} autocomplete="off" {...input} />
+  <span class="issue" data-issue={name} role="alert"></span>
+</label>

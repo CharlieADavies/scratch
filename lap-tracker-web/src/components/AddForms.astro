@@ -1,0 +1,37 @@
+---
+import Field from "./Field.astro";
+---
+
+<details name="add" open>
+  <summary>Stopwatch</summary>
+  <form id="stopwatch">
+    <Field label="Name" name="name" placeholder="Morning run" />
+    <Field label="Id" name="timepieceId" placeholder="morning-run" required autocapitalize="none" spellcheck="false" />
+    <Field label="Start at" hint="blank for now" name="time" type="datetime-local" step="1" />
+    <p class="issue" data-issue role="alert"></p>
+    <button class="primary">Start</button>
+  </form>
+</details>
+
+<details name="add">
+  <summary>Alarm</summary>
+  <form id="alarm">
+    <Field label="Time" name="time" type="datetime-local" step="1" required />
+    <Field label="Timepiece id" hint="optional" name="timepieceId" placeholder="alarm-clock" list="active-ids" autocapitalize="none" spellcheck="false" />
+    <p class="issue" data-issue role="alert"></p>
+    <button class="primary">Add alarm</button>
+  </form>
+</details>
+
+<details name="add">
+  <summary>Reminder</summary>
+  <form id="reminder">
+    <Field label="Remind me to" name="text" placeholder="Stretch" required />
+    <Field label="Time" name="time" type="datetime-local" step="1" required />
+    <Field label="Timepiece id" hint="optional" name="timepieceId" placeholder="reminders" list="active-ids" autocapitalize="none" spellcheck="false" />
+    <p class="issue" data-issue role="alert"></p>
+    <button class="primary">Add reminder</button>
+  </form>
+</details>
+
+<datalist id="active-ids"></datalist>
