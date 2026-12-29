@@ -9,7 +9,10 @@ bun run dev        # http://localhost:4321
 bun run build      # static files in dist/, for any web server
 bun run test       # builds, then drives the build in Chromium
 bun run typecheck
+bun run deploy     # builds into /lap-tracker on the gh-pages branch; --dry-run to not push
 ```
+
+It is served at <https://charlieadavies.github.io/scratch/lap-tracker/>.
 
 ## How it fits together
 
