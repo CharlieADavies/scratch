@@ -20,6 +20,9 @@ const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 /** The time of day, kept on one line. */
 export const formatTime = (ms: number) => time.format(ms).replaceAll(" ", "\u00a0");
+const hour = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
+export const formatHour = (hours: number) => hour.format(new Date(2000, 0, 1, hours));
+
 export const formatDate = (ms: number) => longDate.format(ms);
 
 /** The time of day, after the date if that is not today. */
@@ -30,12 +33,16 @@ export const formatInstant = (ms: number) =>
 export const localiseInstants = (message: string) =>
   message.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (iso) => formatInstant(Date.parse(iso)));
 
-/** An id the API accepts, made from a name: "Morning run!" → "morning-run". */
+/** An id the API accepts, made from a name: "Morning run!" → "morning-run". Leaves room for a number after it. */
 export const toId = (name: string) =>
   name
     .normalize("NFKD")
     .replace(/\p{Mark}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, 40)
+    .slice(0, 35)
     .replace(/^-|-$/g, "");
+
+/** A timepiece's name. The API names those it starts itself after their id: "alarm-clock" → "Alarm clock". */
+export const displayName = ({ id, name }: { id: string; name: string }) =>
+  name === id ? id.charAt(0).toUpperCase() + id.slice(1).replaceAll("-", " ") : name;

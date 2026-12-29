@@ -1,7 +1,7 @@
 import type { ChimeView, TimepieceView } from "@lap-tracker/schemas";
 import { find, setText } from "./dom";
 import { type Failure, onSubmit } from "./forms";
-import { formatDuration, formatInstant, formatReading } from "./format";
+import { displayName, formatDuration, formatInstant, formatReading } from "./format";
 
 export type Action = "lap" | "end";
 
@@ -26,7 +26,7 @@ function row(...cells: (string | HTMLTableCellElement)[]) {
 /** A timepiece on the page. `update` gives it a newer view to show; `tick` moves its readings on to `now`. */
 export function timepieceCard(
   id: string,
-  request: (action: Action, id: string, time: { time?: string }) => Promise<{ error: Failure | null }>,
+  request: (action: Action, id: string, time: string) => Promise<{ error: Failure | null }>,
 ) {
   const element = find(find<HTMLTemplateElement>(document, "#timepiece").content, "article").cloneNode(true) as HTMLElement;
   const form = find<HTMLFormElement>(element, "form");
@@ -41,7 +41,7 @@ export function timepieceCard(
   form.addEventListener("reset", () => (otherTime.open = false));
   // A time that is out of sight must not apply to the next lap.
   otherTime.addEventListener("toggle", () => {
-    if (!otherTime.open) find<HTMLInputElement>(otherTime, "input").value = "";
+    if (!otherTime.open) form.reset();
   });
 
   /** One row per mark. Alarms and reminders are not laps, so they count down instead of having a split. */
@@ -82,8 +82,7 @@ export function timepieceCard(
   const update = (next: TimepieceView) => {
     view = next;
     element.dataset.state = view.status;
-    setText(find(element, "[data-name]"), view.name);
-    setText(find(element, "[data-id]"), view.name === view.id ? "" : view.id);
+    setText(find(element, "[data-name]"), displayName(view));
     setText(find(element, "[data-status]"), view.status);
     find(element, "tbody").replaceChildren(...rows());
     tick(Date.now());

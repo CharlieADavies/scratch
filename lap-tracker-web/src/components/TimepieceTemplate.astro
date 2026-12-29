@@ -1,24 +1,24 @@
+---
+import When from "./When.astro";
+---
+
 <template id="timepiece">
   <article>
     <div class="title">
       <h2 data-name></h2>
-      <code data-id></code>
       <span class="status" data-status></span>
     </div>
     <p class="reading" data-reading></p>
     <p class="lap" data-lap></p>
 
     <form>
-      <button class="primary" name="action" value="lap">Lap</button>
-      <button name="action" value="end">End</button>
+      <button class="primary" value="lap">Lap</button>
+      <button value="end">End</button>
       <details>
         <summary>At another time</summary>
-        <label class="field">
-          <span>Lap or end at</span>
-          <input name="time" type="datetime-local" step="1" autocomplete="off" />
-        </label>
+        <When legend="Lap or end" minutes={[[0, "Now"], [-1, "1 min ago"], [-5, "5 min ago"], [-10, "10 min ago"]]} />
       </details>
-      <p class="issue" data-issue role="alert"></p>
+      <p class="issue" role="alert"></p>
     </form>
 
     <table>

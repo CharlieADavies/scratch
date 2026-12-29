@@ -34,6 +34,8 @@ page ── Eden Treaty ── fetch over postMessage ── worker: Elysia app 
 
 ## Good to know
 
+- Nothing has to be typed. Names, reminders and times are options to tap, each form can be sent as it
+  opens, and timepiece ids are made from the names. Typing a name or a reminder of your own is optional.
 - Timepieces belong to one browser profile and one origin. Clearing the site's data deletes them.
 - As in lap-tracker, alarms and reminders are only recorded: nothing fires when their time arrives.
 - When lap-tracker's `SCHEMA_VERSION` goes up, databases already in browsers are refused, just as

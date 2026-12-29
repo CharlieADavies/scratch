@@ -1,24 +1,32 @@
 ---
-import Field from "./Field.astro";
+import Choice from "./Choice.astro";
+import When from "./When.astro";
+
+const same = (...labels: string[]) => labels.map((label) => [label, label] as const);
+const soon = [[5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"]] as const;
 ---
 
 <details name="add" open>
   <summary>Stopwatch</summary>
   <form id="stopwatch">
-    <Field label="Name" name="name" placeholder="Morning run" />
-    <Field label="Id" name="timepieceId" placeholder="morning-run" required autocapitalize="none" spellcheck="false" />
-    <Field label="Start at" hint="blank for now" name="time" type="datetime-local" step="1" />
-    <p class="issue" data-issue role="alert"></p>
     <button class="primary">Start</button>
+    <p class="issue" role="alert"></p>
+    <Choice legend="Name" name="name" options={same("Stopwatch", "Run", "Walk", "Cycle", "Swim")} other="Something else">
+      <input name="other-name" aria-label="Another name" autocomplete="off" />
+    </Choice>
+    <When legend="From" minutes={[[0, "Now"], [-1, "1 min ago"], [-5, "5 min ago"], [1, "In 1 min"], [5, "In 5 min"]]} />
   </form>
 </details>
 
 <details name="add">
   <summary>Alarm</summary>
   <form id="alarm">
-    <Field label="Time" name="time" type="datetime-local" step="1" required />
-    <Field label="Timepiece id" hint="optional" name="timepieceId" placeholder="alarm-clock" list="active-ids" autocapitalize="none" spellcheck="false" />
-    <p class="issue" data-issue role="alert"></p>
+    <When legend="When" minutes={[...soon]} />
+    <label class="field">
+      On
+      <select name="timepieceId" autocomplete="off"><option value="alarm-clock">Alarm clock</option></select>
+    </label>
+    <p class="issue" role="alert"></p>
     <button class="primary">Add alarm</button>
   </form>
 </details>
@@ -26,12 +34,20 @@ import Field from "./Field.astro";
 <details name="add">
   <summary>Reminder</summary>
   <form id="reminder">
-    <Field label="Remind me to" name="text" placeholder="Stretch" required />
-    <Field label="Time" name="time" type="datetime-local" step="1" required />
-    <Field label="Timepiece id" hint="optional" name="timepieceId" placeholder="reminders" list="active-ids" autocapitalize="none" spellcheck="false" />
-    <p class="issue" data-issue role="alert"></p>
+    <Choice
+      legend="To"
+      name="text"
+      options={same("Drink water", "Stretch", "Take a break", "Check the oven", "Head out")}
+      other="Something else"
+    >
+      <input name="other-text" aria-label="Another reminder" autocomplete="off" />
+    </Choice>
+    <When legend="When" minutes={[...soon, [24 * 60, "1 day"]]} />
+    <label class="field">
+      On
+      <select name="timepieceId" autocomplete="off"><option value="reminders">Reminders</option></select>
+    </label>
+    <p class="issue" role="alert"></p>
     <button class="primary">Add reminder</button>
   </form>
 </details>
-
-<datalist id="active-ids"></datalist>
