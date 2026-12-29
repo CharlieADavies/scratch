@@ -1,10 +1,10 @@
 # Lap tracker
 
-A small Bun + Elysia + SQLite app: a clock, plus named trackers you can add laps to and close.
+A small Bun + Elysia + SQLite JSON API: the current time, plus named trackers you can add laps to and close.
 
 ```sh
 bun install
-bun run dev        # http://localhost:3000 — UI at /, JSON API below
+bun run dev        # http://localhost:3000
 bun test
 bun run typecheck
 ```
@@ -78,4 +78,3 @@ adds the `End`. The API's `startedAt`, `laps` and `closedAt` are all read off `m
 - `src/store.ts` — SQLite persistence; `clocks` and `chimes` tables, no nullable columns
 - `src/views.ts` — clocks → response shapes
 - `src/app.ts` — routes
-- `public/index.html` — the UI

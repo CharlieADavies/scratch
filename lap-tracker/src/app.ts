@@ -11,8 +11,6 @@ import type { Store } from "./store";
 import type { TimeSource } from "./time";
 import { toClosedTrackerView, toOpenTrackerView, toTimeView } from "./views";
 
-const INDEX_HTML = `${import.meta.dir}/../public/index.html`;
-
 export function createApp(store: Store, time: TimeSource) {
   const request = requestSchemas(store, time);
 
@@ -28,8 +26,6 @@ export function createApp(store: Store, time: TimeSource) {
         issues: issues.length > 0 ? issues : [rejection],
       } satisfies ValidationFailure);
     })
-
-    .get("/", () => Bun.file(INDEX_HTML))
 
     .get("/time", () => toTimeView(time()), { response: timeView })
 
