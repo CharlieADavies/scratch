@@ -1,18 +1,15 @@
 import { Elysia } from "elysia";
-import { z } from "zod";
-import {
-  closedTrackerView,
-  openTrackerView,
-  requestSchemas,
-  timeView,
-  type ValidationFailure,
-} from "./schemas";
-import type { Store } from "./store";
+import { clockView, requestSchemas, timekeeperView, timepieceView, type ValidationFailure } from "./schemas";
+import type { Scope, Store, Write } from "./store";
 import type { TimeSource } from "./time";
-import { toClosedTrackerView, toOpenTrackerView, toTimeView } from "./views";
+import { toClockView, toTimekeeperView, toTimepieceView } from "./views";
 
 export function createApp(store: Store, time: TimeSource) {
   const request = requestSchemas(store, time);
+
+  const timekeeper = (scope: Scope) => () => toTimekeeperView(store.timekeeper(scope));
+  const written = (write: Write) => toTimepieceView(store.write(write));
+  const timepiece = { 201: timepieceView };
 
   return new Elysia()
     .onError(({ code, error, status }) => {
@@ -27,43 +24,19 @@ export function createApp(store: Store, time: TimeSource) {
       } satisfies ValidationFailure);
     })
 
-    .get("/time", () => toTimeView(time()), { response: timeView })
+    .get("/time", () => toClockView(store.clock()), { response: clockView })
 
-    .get("/trackers/open", () => store.listOpen().map((clock) => toOpenTrackerView(clock, time())), {
-      response: z.array(openTrackerView),
-    })
+    // The timekeeper shows its active timepieces; a trailer narrows or widens the set.
+    .get("/timekeeper", timekeeper("active"), { response: timekeeperView })
+    .get("/timekeeper/scheduled", timekeeper("scheduled"), { response: timekeeperView })
+    .get("/timekeeper/running", timekeeper("running"), { response: timekeeperView })
+    .get("/timekeeper/closed", timekeeper("closed"), { response: timekeeperView })
+    .get("/timekeeper/all", timekeeper("all"), { response: timekeeperView })
 
-    .get("/trackers/closed", () => store.listClosed().map(toClosedTrackerView), {
-      response: z.array(closedTrackerView),
-    })
-
-    .post(
-      "/trackers",
-      ({ body, status }) => status(201, toOpenTrackerView(store.create(body.name, body.beginning), time())),
-      { body: request.createTracker, response: { 201: openTrackerView } },
-    )
-
-    .post(
-      "/laps",
-      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
-      { body: request.addLap, response: { 201: openTrackerView } },
-    )
-
-    .post(
-      "/closures",
-      ({ body, status }) => status(201, toClosedTrackerView(store.chime(body.clock, body.chime))),
-      { body: request.closeTracker, response: { 201: closedTrackerView } },
-    )
-
-    .post(
-      "/alarms",
-      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
-      { body: request.setAlarm, response: { 201: openTrackerView } },
-    )
-
-    .post(
-      "/reminders",
-      ({ body, status }) => status(201, toOpenTrackerView(store.chime(body.clock, body.chime), time())),
-      { body: request.setReminder, response: { 201: openTrackerView } },
-    );
+    // Any timepiece can hold any kind of chime; the routes just follow how each kind is usually set up.
+    .post("/stopwatch/start", ({ body, status }) => status(201, written(body)), { body: request.startStopwatch, response: timepiece })
+    .post("/stopwatch/lap", ({ body, status }) => status(201, written(body)), { body: request.lapStopwatch, response: timepiece })
+    .post("/stopwatch/end", ({ body, status }) => status(201, written(body)), { body: request.endStopwatch, response: timepiece })
+    .post("/alarm/add", ({ body, status }) => status(201, written(body)), { body: request.addAlarm, response: timepiece })
+    .post("/reminder/add", ({ body, status }) => status(201, written(body)), { body: request.addReminder, response: timepiece });
 }
